@@ -1,11 +1,12 @@
 import { useState, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Sliders, CheckCircle, X, BarChart2, Receipt, Pill, Database, Image as ImageIcon, FileText, MessageCircle,Smartphone, FileQuestion, ScanLine, Tv } from 'lucide-react'
+import { Sliders, CheckCircle, X, BarChart2, Receipt, Pill, Database, Image as ImageIcon, FileText, MessageCircle,Smartphone, FileQuestion, ScanLine, Tv, Clock3 } from 'lucide-react'
 import * as apiClient from '@/api/apiClient'
 import type { Features } from '@/contexts/FeatureContext'
 import { useFeatures } from '@/contexts/FeatureContext'
 import { useDepartmentFeatures } from '@/contexts/DepartmentFeatureContext'
 import { isMedicalImagingEntitled } from '@/api/medicalImagingEntitlement'
+import { isAttendanceEntitled } from '@/api/attendanceEntitlement'
 
 interface ToggleRowProps {
   label: string
@@ -53,6 +54,7 @@ export default function AdminFeatures() {
 
   const [settings, setSettings] = useState<Features | null>(null) 
   const [medicalImagingEntitled, setMedicalImagingEntitled] = useState(false)
+  const [attendanceEntitled, setAttendanceEntitled] = useState(false)
   const [saving, setSaving] = useState(false)
   const [showToast, setShowToast] = useState(false)
   const [toastError, setToastError] = useState(false)
@@ -69,12 +71,15 @@ export default function AdminFeatures() {
     Promise.all([
       apiClient.get<Features>('/api/features'),
       isMedicalImagingEntitled(),
+      isAttendanceEntitled(),
     ])
-      .then(([data, entitled]) => {
-        setMedicalImagingEntitled(entitled)
+      .then(([data, imagingEntitled, attendanceIsEntitled]) => {
+        setMedicalImagingEntitled(imagingEntitled)
+        setAttendanceEntitled(attendanceIsEntitled)
         setSettings({
           ...data,
-          medicalImagingEnabled: entitled && data.medicalImagingEnabled,
+          medicalImagingEnabled: imagingEntitled && data.medicalImagingEnabled,
+          attendanceEnabled: attendanceIsEntitled && data.attendanceEnabled === true,
         })
       })
       .catch((error) => {
@@ -85,6 +90,7 @@ export default function AdminFeatures() {
   const handleToggle = async (key: keyof Features, value: boolean) => {
     if (!settings) return;
     if (key === 'medicalImagingEnabled' && !medicalImagingEntitled) return
+    if (key === 'attendanceEnabled' && !attendanceEntitled) return
 
     const updated: Features = {
       reportsEnabled: key === 'reportsEnabled' ? value : settings.reportsEnabled,
@@ -101,6 +107,7 @@ export default function AdminFeatures() {
       whatsAppEnabled: key === 'whatsAppEnabled' ? value : settings.whatsAppEnabled,
       notDocumentedEnabled: key === 'notDocumentedEnabled' ? value : settings.notDocumentedEnabled,
       medicalImagingEnabled: key === 'medicalImagingEnabled' ? value : settings.medicalImagingEnabled,
+      attendanceEnabled: key === 'attendanceEnabled' ? value : settings.attendanceEnabled,
     }
 
     setSettings(updated)
@@ -267,6 +274,16 @@ export default function AdminFeatures() {
           onChange={(val) => handleToggle('medicalImagingEnabled', val)}
           disabled={saving || !medicalImagingEntitled}
           icon={<ScanLine className="w-5 h-5 text-violet-500" />}
+        />
+        <ToggleRow
+          label={t('features.attendance')}
+          description={attendanceEntitled
+            ? t('features.attendanceDesc')
+            : t('features.attendancePlanUnavailable')}
+          checked={settings.attendanceEnabled}
+          onChange={(val) => handleToggle('attendanceEnabled', val)}
+          disabled={saving || !attendanceEntitled}
+          icon={<Clock3 className="w-5 h-5 text-orange-500" />}
         />
       </div>
     </div>

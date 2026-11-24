@@ -1,11 +1,12 @@
 {
   "workSummary": {
-    "attendanceLoadError": "Could not load your attendance status. Refresh to try again.",
+    "attendanceLoadError": "Could not load attendance. Refresh to try again.",
     "clockOutConflict": "No open attendance session was found. Refresh and try again.",
     "clockInConflict": "You are already clocked in. Refresh to see the current session.",
     "attendanceSaveError": "Could not update attendance. Please try again.",
     "hoursShort": "h",
     "minutesShort": "min",
+    "durationHoursMinutes": "{{hours}}h {{minutes}}m",
     "myAttendance": "My attendance",
     "loading": "Loading work summary...",
     "saving": "Saving...",
@@ -14,7 +15,7 @@
     "clockOut": "Clock out",
     "clockIn": "Clock in",
     "title": "Work Summary",
-    "subtitle": "Review staff hours, interpreter and technician work, and current attendance.",
+    "subtitle": "Review employee attendance and hours, plus interpreter and technician payroll.",
     "open": "Work Summary",
     "back": "Back to Staff Management",
     "period": "Summary period",
@@ -28,6 +29,7 @@
     "invalidDateRange": "Choose a valid date range.",
     "overviewLoadError": "Could not load the work summary. Please try again.",
     "detailsLoadError": "Could not load this member's details.",
+    "attendanceUnavailable": "Staff attendance is not enabled for this tenant.",
     "members": "Staff members",
     "totalWorked": "Completed work time",
     "workingDays": "Working days",
@@ -81,7 +83,31 @@
     "ratePerExamination": "Rate per examination",
     "tenantCurrency": "Rates use the tenant's configured currency.",
     "saveRate": "Save rate",
-    "removeRate": "Deactivate rate"
+    "removeRate": "Deactivate rate",
+    "attendanceDashboard": "Attendance dashboard",
+    "employeeAttendance": "Employee attendance",
+    "workingNow": "Working now",
+    "staffAttendance": "Staff attendance",
+    "technicianAttendance": "Technician attendance",
+    "noAttendanceMembers": "No team members found.",
+    "workingSince": "Working since",
+    "notWorking": "Not working",
+    "todayCompleted": "Completed today",
+    "startWork": "Start work",
+    "endWork": "End work",
+    "paymentMethod": "Payment method",
+    "perExam": "Per examination",
+    "hourly": "Hourly",
+    "hourlyRate": "Hourly rate",
+    "staffHourlyPayroll": "Staff hourly payroll",
+    "savePayrollSettings": "Save payroll settings",
+    "staffPayrollSettingsSaved": "Staff hourly rate saved for future work.",
+    "staffPayrollSettingsError": "Could not update the Staff hourly rate.",
+    "completedWorkMinutes": "Completed work minutes",
+    "savePaymentMethod": "Save payment settings",
+    "payrollSettingsError": "Could not update technician payment settings.",
+    "payrollSettingsSaved": "Technician payment settings saved.",
+    "invalidHourlyRate": "Enter a valid non-negative hourly rate."
   },
   "pm": {
     "workspaceTitle": "Client Workspace",
@@ -640,6 +666,7 @@
     "viewImage": "View Image",
     "viewImages": "View Images",
     "downloadStudy": "Download Study",
+    "downloadStudyAsImage": "Download as Image",
     "studyDownloadPreparing": "Preparing download...",
     "studyDownloadUnavailable": "The complete study is not currently available for download.",
     "studyDownloadFailed": "Unable to download the study. Please try again.",
@@ -710,7 +737,18 @@
     "modalitySc": "Secondary Capture (SC)",
     "modalityOt": "Other (OT)",
     "modalityIo": "Dental Image (IO)",
-    "modalityEcg": "ECG (ECG)"
+    "modalityEcg": "ECG (ECG)",
+    "deliveryStatus": {
+      "title": "Delivery Status",
+      "description": "Manual tracking only; no message is sent automatically.",
+      "sentToClient": "Sent to Client",
+      "notSent": "Not marked as sent",
+      "markSent": "Mark as Sent to Client",
+      "markNotSent": "Mark not sent",
+      "saving": "Saving...",
+      "saved": "Delivery status updated.",
+      "error": "Could not update delivery status. Please try again."
+    }
   },
   "billing": {
     "loading": "Loading...",
@@ -1195,6 +1233,7 @@
   },
   "admin": {
     "dashboard": {
+      "employeeAttendance": "Employee Attendance",
       "title": "Welcome back, {{name}}",
       "subtitle": "Here's what's happening with your business today",
       "stats": {
@@ -1803,7 +1842,10 @@
     "visitSummariesDesc": "Show the visit summary button in client profiles",
     "medicalImaging": "Medical Imaging",
     "medicalImagingDesc": "Enable the Medical Imaging module.",
-    "medicalImagingPlanUnavailable": "Medical Imaging is available on active Trial and Enterprise plans."
+    "medicalImagingPlanUnavailable": "Medical Imaging is available on active Trial and Enterprise plans.",
+    "attendance": "Attendance management",
+    "attendanceDesc": "Enable manager-controlled staff and technician attendance.",
+    "attendancePlanUnavailable": "Attendance management is available on eligible Trial and Enterprise plans."
   },
   "services": {
     "title": "Business Services",
@@ -1854,6 +1896,10 @@
     "loadingRequests": "Loading examinations...",
     "loadErrorTitle": "We could not load the examinations",
     "loadError": "The assigned examinations could not be loaded right now.",
+    "forbiddenTitle": "Interpreter access is unavailable",
+    "forbiddenDescription": "Your account is not authorized to access these interpretation requests. Contact your administrator.",
+    "featureUnavailableTitle": "Medical Imaging is unavailable",
+    "featureUnavailableDescription": "Medical Imaging is not enabled for this account. Contact your administrator.",
     "emptyTitle": "No examinations are currently waiting for interpretation",
     "emptyDescription": "Examinations assigned by the clinic will appear here.",
     "tryAgain": "Try again",

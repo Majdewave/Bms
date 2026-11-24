@@ -14,7 +14,7 @@ vi.mock('@/lib/apiBaseUrl', () => ({
 }))
 
 import { ApiError, get } from './apiClient'
-import { getInterpretationRequest } from './imagingInterpretations'
+import { getInterpretationRequest, updateInterpretationDeliveryStatus } from './imagingInterpretations'
 
 describe('getInterpretationRequest', () => {
   let fetchMock: ReturnType<typeof vi.fn>
@@ -86,6 +86,18 @@ describe('getInterpretationRequest', () => {
       2,
       '[API Error] Response:',
       'Internal Server Error'
+    )
+  })
+
+  it('patches the delivery flag and returns the updated interpretation request', async () => {
+    const updated = { id: 'request-1', sentToClientAt: '2026-03-08T11:00:00Z' }
+    fetchMock.mockResolvedValue(new Response(JSON.stringify(updated), { status: 200 }))
+
+    await expect(updateInterpretationDeliveryStatus('request-1', true)).resolves.toEqual(updated)
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://api.test/api/imaging/interpretation-requests/request-1/delivery-status',
+      expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ isSent: true }) }),
     )
   })
 })

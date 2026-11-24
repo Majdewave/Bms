@@ -193,7 +193,7 @@ const parseAnnotationGeometry = (geometry: CanonicalAnnotationGeometry | string)
   return geometry
 }
 
-const ensureCornerstoneReady = () => {
+export const ensureCornerstoneReady = () => {
   if (cornerstoneReady) {
     return Promise.resolve({
       core: cornerstoneCoreModule,
@@ -284,6 +284,39 @@ const ensureCornerstoneReady = () => {
   })
 
   return cornerstoneReadyPromise
+}
+
+export const detectDicomFrameCount = async (loader: any, imageId: string): Promise<number> => {
+  try {
+    const parsed = loader.wadouri.parseImageId(imageId)
+    const uri = parsed.url
+    let dataSet = loader.wadouri.dataSetCacheManager.get(uri)
+
+    if (!dataSet) {
+      dataSet = await loader.wadouri.dataSetCacheManager.load(
+        uri,
+        loader.wadouri.loadFileRequest,
+        imageId,
+      )
+    }
+
+    const rawNumberOfFrames = dataSet?.intString?.('x00280008')
+    const count = Number(rawNumberOfFrames)
+
+    console.log('[DicomViewer][FRAME-DETECT]', {
+      imageId,
+      uri,
+      hasDataSet: !!dataSet,
+      hasNumberOfFramesTag: !!dataSet?.elements?.x00280008,
+      rawNumberOfFrames,
+      count,
+    })
+
+    return Number.isInteger(count) && count > 1 ? count : 1
+  } catch (error) {
+    console.error('[DicomViewer][FRAME-DETECT] failed', error)
+    return 1
+  }
 }
 
 interface DicomViewerProps {
@@ -446,55 +479,6 @@ const DicomViewer = ({
     setCinePlaying(false)
   }
   const viewportId = (index: number) => index === 0 ? 'dicom-viewport' : `dicom-viewport-${index}`
-
-  const detectFrameCount = async (
-  loader: any,
-  imageId: string
-): Promise<number> => {
-  try {
-    const parsed = loader.wadouri.parseImageId(imageId)
-    const uri = parsed.url
-
-    let dataSet =
-      loader.wadouri.dataSetCacheManager.get(uri)
-
-    if (!dataSet) {
-      dataSet = await loader.wadouri.dataSetCacheManager.load(
-        uri,
-        loader.wadouri.loadFileRequest,
-        imageId
-      )
-    }
-
-    const rawNumberOfFrames =
-      dataSet?.intString?.('x00280008')
-
-    const count = Number(rawNumberOfFrames)
-
-    console.log('[DicomViewer][FRAME-DETECT]', {
-      imageId,
-      uri,
-      hasDataSet: !!dataSet,
-      hasNumberOfFramesTag:
-        !!dataSet?.elements?.x00280008,
-      rawNumberOfFrames,
-      count,
-    })
-
-    return Number.isInteger(count) && count > 1
-      ? count
-      : 1
-  } catch (error) {
-    console.error(
-      '[DicomViewer][FRAME-DETECT] failed',
-      error
-    )
-
-    return 1
-  }
-}
-
-
 
   const loadImageIds = async (loader: any, targetInstances: ImagingInstanceDetail[]) => {
     const imageIds: string[] = []
@@ -802,7 +786,7 @@ const DicomViewer = ({
           if (cancelled || generation !== viewportGenerationRef.current[index]) continue
           const selectedImageId = imageIds[Math.min(targetIndex, imageIds.length - 1)] ?? imageIds[0]
           if (index === 0) console.log('[DicomViewer] I primary imageId created')
-          const frameCount = await detectFrameCount(loader, selectedImageId)
+          const frameCount = await detectDicomFrameCount(loader, selectedImageId)
         console.log('[DicomViewer][MULTIFRAME]', {
         selectedImageId,
         selectedInstanceId:

@@ -22,6 +22,8 @@ export interface InterpretationRequest {
   requestedByUserId: string
   startedAt: string | null
   completedAt: string | null
+  sentToClientAt?: string | null
+  sentToClientByUserId?: string | null
   createdAt: string
   updatedAt: string | null
   hasFinalPdf: boolean
@@ -52,6 +54,13 @@ export function getInterpretationRequest(imagingOrderId: string) {
 export function getClinicInterpretationPdf(requestId: string, download = false) {
   return apiClient.getBlob(
     `/api/imaging/interpretation-requests/${requestId}/report/pdf${download ? '?download=true' : ''}`
+  )
+}
+
+export function updateInterpretationDeliveryStatus(requestId: string, isSent: boolean) {
+  return apiClient.patch<InterpretationRequest>(
+    `/api/imaging/interpretation-requests/${encodeURIComponent(requestId)}/delivery-status`,
+    { isSent }
   )
 }
 

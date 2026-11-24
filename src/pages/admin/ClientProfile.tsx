@@ -29,6 +29,7 @@ import {
   type InterpretationRequest,
   type ImagingInterpreterOption,
 } from '@/api/imagingInterpretations'
+import InterpretationDeliveryStatus from '@/components/imaging/InterpretationDeliveryStatus'
 
 const DicomViewer = lazy(() => import('@/components/imaging/DicomViewer'))
 
@@ -1221,11 +1222,12 @@ const saveClient = async () => {
     setIsDownloadingStudy(true)
     setStudyDownloadError(null)
     try {
-      const blob = await imagingService.downloadStudy(selectedStudy.id)
+      const { createStudyImageDownload } = await import('@/components/imaging/studyImageDownload')
+      const { blob, fileName } = await createStudyImageDownload(selectedStudy)
       const url = window.URL.createObjectURL(blob)
       const link = document.createElement('a')
       link.href = url
-      link.download = `imaging-study-${selectedStudy.accessionNumber.replace(/[^a-zA-Z0-9_-]/g, '_') || selectedStudy.id}.zip`
+      link.download = fileName
       document.body.appendChild(link)
       link.click()
       link.remove()
@@ -2288,6 +2290,12 @@ const blob = await getClinicInterpretationPdf(interpretationRequest.id)
                                 </button>
                               </div>
                             )}
+                            {interpretationRequest.status === 'Completed' && (
+                              <InterpretationDeliveryStatus
+                                request={interpretationRequest}
+                                onUpdated={setInterpretationRequest}
+                              />
+                            )}
 
                             {interpretationPdfError && (
                               <div className="mt-3 text-sm text-red-600">
@@ -2441,7 +2449,7 @@ const blob = await getClinicInterpretationPdf(interpretationRequest.id)
                                 className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
                               >
                                 {isDownloadingStudy && <Loader2 className="h-4 w-4 animate-spin" />}
-                                {isDownloadingStudy ? t('imaging.studyDownloadPreparing') : t('imaging.downloadStudy')}
+                                {isDownloadingStudy ? t('imaging.studyDownloadPreparing') : t('imaging.downloadStudyAsImage')}
                               </button>
                               <button
                                 type="button"

@@ -16,6 +16,7 @@ export interface Features {
   whatsAppEnabled: boolean
   notDocumentedEnabled: boolean
   medicalImagingEnabled: boolean
+  attendanceEnabled: boolean
 }
 
 interface FeatureContextType {
@@ -44,7 +45,8 @@ const areFeaturesEqual = (a: Features | null, b: Features) => {
     a.queueDisplayEnabled === b.queueDisplayEnabled &&
     a.whatsAppEnabled === b.whatsAppEnabled &&
     a.notDocumentedEnabled === b.notDocumentedEnabled &&
-    a.medicalImagingEnabled === b.medicalImagingEnabled
+    a.medicalImagingEnabled === b.medicalImagingEnabled &&
+    a.attendanceEnabled === b.attendanceEnabled
   )
 }
 
@@ -62,7 +64,8 @@ export function FeatureProvider({ children }: { children: ReactNode }) {
       }
 
       try {
-        const data = await apiClient.get<Features>('/api/features/commercial-capabilities')
+        const response = await apiClient.get<Omit<Features, 'attendanceEnabled'> & { attendanceEnabled?: boolean }>('/api/features/commercial-capabilities')
+        const data: Features = { ...response, attendanceEnabled: response.attendanceEnabled ?? false }
 
         setFeatures((prev) => (areFeaturesEqual(prev, data) ? prev : data))
 

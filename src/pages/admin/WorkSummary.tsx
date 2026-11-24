@@ -13,25 +13,38 @@ import {
   ScanLine,
 } from 'lucide-react'
 import {
-  correctStaffSession,
+  correctUserSession,
   deactivateTechnicianRate,
   deactivateInterpreterRate,
   getTechnicianRates,
   getTechnicianWork,
   getInterpreterRates,
   getInterpreterWork,
+  getStaffAttendanceRoster,
   getStaffHours,
+  getTechnicianAttendanceRoster,
+  getTechnicianPayrollSettings,
   getWorkSummaryOverview,
+  startStaffAttendance,
+  endStaffAttendance,
+  startTechnicianAttendance,
+  endTechnicianAttendance,
   setInterpreterRate,
   setTechnicianRate,
+  updateTechnicianPayrollSettings,
+  updateStaffPayrollSettings,
+  type AttendanceRosterMember,
   type InterpreterRate,
   type InterpreterWorkSummary,
   type StaffHoursSummary,
   type WorkSummaryOverview,
   type TechnicianRate,
+  type TechnicianPayrollSettings,
+  type TechnicianPaymentMethod,
   type TechnicianWorkSummary,
 } from '@/api/workSummary'
 import { useTenant } from '@/contexts/TenantContext'
+import { useFeatures } from '@/contexts/FeatureContext'
 import {
   getWorkSummaryRange,
   type WorkSummaryPeriod,
@@ -56,6 +69,7 @@ export default function WorkSummaryPage() {
   const { t, i18n } = useTranslation()
   const navigate = useNavigate()
   const { productType } = useTenant()
+  const { features } = useFeatures()
   const today = localDateValue(new Date())
   const [period, setPeriod] = useState<WorkSummaryPeriod>('today')
   const [customFrom, setCustomFrom] = useState(today)
@@ -69,6 +83,11 @@ export default function WorkSummaryPage() {
   const [staffDetails, setStaffDetails] = useState<StaffHoursSummary | null>(null)
   const [interpreterDetails, setInterpreterDetails] = useState<InterpreterWorkSummary | null>(null)
   const [technicianDetails, setTechnicianDetails] = useState<TechnicianWorkSummary | null>(null)
+  const [technicianPayrollSettings, setTechnicianPayrollSettings] = useState<TechnicianPayrollSettings | null>(null)
+  const [employeeAttendance, setEmployeeAttendance] = useState<AttendanceRosterMember[]>([])
+  const [attendanceLoading, setAttendanceLoading] = useState(false)
+  const [attendanceError, setAttendanceError] = useState('')
+  const [attendanceSavingUserId, setAttendanceSavingUserId] = useState('')
   const [detailsLoading, setDetailsLoading] = useState(false)
   const [detailsError, setDetailsError] = useState('')
   const [saving, setSaving] = useState(false)
@@ -81,10 +100,27 @@ export default function WorkSummaryPage() {
     [period, customFrom, customTo],
   )
   const selectedMember = overview?.members.find(member => member.userId === selectedUserId) ?? null
+  const hasAttendanceCapability = features?.attendanceEnabled === true || features?.medicalImagingEnabled === true
+  const hasPayrollColumn = hasAttendanceCapability
+  const hasAttendanceForMember = (role: 'Staff' | 'Interpreter' | 'Technician') =>
+    role === 'Staff'
+      ? features?.attendanceEnabled === true
+      : role === 'Technician' && features?.medicalImagingEnabled === true
+  const getRoleDisplay = (role: 'Staff' | 'Interpreter' | 'Technician', roleLabel?: string | null) =>
+    roleLabel?.trim() || t(`workSummary.roles.${role.toLowerCase()}`)
   const dir = i18n.dir()
   const locale = i18n.language === 'he' ? 'he-IL' : i18n.language === 'ar' ? 'ar-EG' : 'en-US'
 
   const loadOverview = useCallback(async () => {
+    if (!features) return
+    const showAttendance = features.attendanceEnabled === true
+    const showMedicalImaging = features.medicalImagingEnabled === true
+    if (!showAttendance && !showMedicalImaging) {
+      setOverview(null)
+      setError(t('workSummary.overviewLoadError'))
+      setLoading(false)
+      return
+    }
     if (!range) {
       setOverview(null)
       setError(t('workSummary.invalidDateRange'))
@@ -94,27 +130,136 @@ export default function WorkSummaryPage() {
     setLoading(true)
     setError('')
     try {
-      const [summary, loadedRates, loadedTechnicianRates] = await Promise.all([
-        getWorkSummaryOverview(range.fromUtc, range.toUtc),
-        getInterpreterRates(),
-        getTechnicianRates(),
-      ])
-      setOverview(summary)
-      setRates(loadedRates)
-      setTechnicianRates(loadedTechnicianRates)
+      const summary = await getWorkSummaryOverview(range.fromUtc, range.toUtc)
+      const members = (Array.isArray(summary?.members) ? summary.members : [])
+        .filter(member => member.role === 'Staff'
+          ? showAttendance
+          : showMedicalImaging)
+      setOverview({
+        ...summary,
+        memberCount: members.length,
+        workingDays: showAttendance || showMedicalImaging ? summary.workingDays : 0,
+        completedSessions: showAttendance || showMedicalImaging ? summary.completedSessions : 0,
+        totalWorkedMinutes: showAttendance || showMedicalImaging ? summary.totalWorkedMinutes : 0,
+        totalInterpretations: showMedicalImaging ? summary.totalInterpretations : 0,
+        interpretationsWithRate: showMedicalImaging ? summary.interpretationsWithRate : 0,
+        interpretationsWithoutRate: showMedicalImaging ? summary.interpretationsWithoutRate : 0,
+        payableByCurrency: showMedicalImaging && Array.isArray(summary?.payableByCurrency)
+          ? summary.payableByCurrency
+          : [],
+        members,
+      })
       setSelectedUserId(current =>
-        summary.members.some(member => member.userId === current) ? current : '',
+        members.some(member => member.userId === current) ? current : '',
       )
     } catch {
       setError(t('workSummary.overviewLoadError'))
     } finally {
       setLoading(false)
     }
-  }, [range, t])
+  }, [range, features, t])
 
   useEffect(() => {
     void loadOverview()
   }, [loadOverview])
+
+  const loadAttendance = useCallback(async () => {
+    const showStaffAttendance = features?.attendanceEnabled === true
+    const showTechnicianAttendance = features?.medicalImagingEnabled === true
+    if (!range || (!showStaffAttendance && !showTechnicianAttendance)) {
+      setEmployeeAttendance([])
+      return
+    }
+    setAttendanceLoading(true)
+    setAttendanceError('')
+    try {
+      const attendanceRange = getWorkSummaryRange('today', new Date())
+      if (!attendanceRange) {
+        setEmployeeAttendance([])
+        setAttendanceError(t('workSummary.attendanceLoadError'))
+        return
+      }
+      const [staffResult, technicianResult] = await Promise.all([
+        showStaffAttendance
+          ? getStaffAttendanceRoster(attendanceRange.fromUtc, attendanceRange.toUtc)
+            .then(data => ({ data, failed: false }))
+            .catch(() => ({ data: [], failed: true }))
+          : Promise.resolve({ data: [], failed: false }),
+        showTechnicianAttendance
+          ? getTechnicianAttendanceRoster(attendanceRange.fromUtc, attendanceRange.toUtc)
+            .then(data => ({ data, failed: false }))
+            .catch(() => ({ data: [], failed: true }))
+          : Promise.resolve({ data: [], failed: false }),
+      ])
+      const members = [
+        ...(Array.isArray(staffResult.data) ? staffResult.data : [])
+          .filter(member => member.role === 'Staff'),
+        ...(Array.isArray(technicianResult.data) ? technicianResult.data : [])
+          .filter(member => member.role === 'Technician'),
+      ]
+      setEmployeeAttendance([...new Map(members.map(member => [member.userId, member])).values()]
+        .sort((left, right) => left.fullName.localeCompare(right.fullName)))
+      if (staffResult.failed || technicianResult.failed) {
+        setAttendanceError(t('workSummary.attendanceLoadError'))
+      }
+    } catch {
+      setEmployeeAttendance([])
+      setAttendanceError(t('workSummary.attendanceLoadError'))
+    } finally {
+      setAttendanceLoading(false)
+    }
+  }, [range, features?.attendanceEnabled, features?.medicalImagingEnabled, t])
+
+  useEffect(() => {
+    void loadAttendance()
+  }, [loadAttendance])
+
+  useEffect(() => {
+    let active = true
+    setRates([])
+    if (selectedMember?.role !== 'Interpreter') return
+
+    void getInterpreterRates()
+      .then(response => {
+        if (active) setRates(Array.isArray(response) ? response : [])
+      })
+      .catch(() => {
+        if (active) setRates([])
+      })
+    return () => { active = false }
+  }, [selectedMember?.role, selectedMember?.userId])
+
+  useEffect(() => {
+    let active = true
+    setTechnicianRates([])
+    if (selectedMember?.role !== 'Technician' || features?.medicalImagingEnabled !== true) return
+
+    void getTechnicianRates()
+      .then(response => {
+        if (active) setTechnicianRates(Array.isArray(response) ? response : [])
+      })
+      .catch(() => {
+        if (active) setTechnicianRates([])
+      })
+    return () => { active = false }
+  }, [selectedMember?.role, selectedMember?.userId, features?.medicalImagingEnabled])
+
+  useEffect(() => {
+    if (selectedMember?.role !== 'Technician' || features?.medicalImagingEnabled !== true) {
+      setTechnicianPayrollSettings(null)
+      return
+    }
+    let active = true
+    setTechnicianPayrollSettings(null)
+    void getTechnicianPayrollSettings(selectedMember.userId)
+      .then(settings => {
+        if (active) setTechnicianPayrollSettings(settings)
+      })
+      .catch(() => {
+        if (active) setActionMessage(t('workSummary.payrollSettingsError'))
+      })
+    return () => { active = false }
+  }, [selectedMember?.role, selectedMember?.userId, features?.medicalImagingEnabled, t])
 
   useEffect(() => {
     if (!range || !selectedMember) {
@@ -132,25 +277,55 @@ export default function WorkSummaryPage() {
     const loadDetails = async () => {
       try {
         if (selectedMember.role === 'Staff') {
+          if (features?.attendanceEnabled !== true) {
+            if (active) setDetailsError(t('workSummary.attendanceUnavailable'))
+            return
+          }
           const result = await getStaffHours(selectedMember.userId, range.fromUtc, range.toUtc)
           if (active) {
-            setStaffDetails(result)
+            setStaffDetails({
+              ...result,
+              sessions: Array.isArray(result?.sessions) ? result.sessions : [],
+              payableByCurrency: Array.isArray(result?.payableByCurrency) ? result.payableByCurrency : [],
+            })
             setInterpreterDetails(null)
+            setTechnicianDetails(null)
           }
         } else {
           if (selectedMember.role === 'Interpreter') {
             const result = await getInterpreterWork(selectedMember.userId, range.fromUtc, range.toUtc)
             if (active) {
-              setInterpreterDetails(result)
+              setInterpreterDetails({
+                ...result,
+                items: Array.isArray(result?.items) ? result.items : [],
+                countsByPayrollModality: Array.isArray(result?.countsByPayrollModality)
+                  ? result.countsByPayrollModality
+                  : [],
+                payableByCurrency: Array.isArray(result?.payableByCurrency) ? result.payableByCurrency : [],
+              })
               setTechnicianDetails(null)
               setStaffDetails(null)
             }
           } else {
-            const result = await getTechnicianWork(selectedMember.userId, range.fromUtc, range.toUtc)
+            const [result, hours] = await Promise.all([
+              getTechnicianWork(selectedMember.userId, range.fromUtc, range.toUtc),
+              getStaffHours(selectedMember.userId, range.fromUtc, range.toUtc),
+            ])
             if (active) {
-              setTechnicianDetails(result)
+              setTechnicianDetails({
+                ...result,
+                items: Array.isArray(result?.items) ? result.items : [],
+                countsByPayrollModality: Array.isArray(result?.countsByPayrollModality)
+                  ? result.countsByPayrollModality
+                  : [],
+                payableByCurrency: Array.isArray(result?.payableByCurrency) ? result.payableByCurrency : [],
+              })
+              setStaffDetails({
+                ...hours,
+                sessions: Array.isArray(hours?.sessions) ? hours.sessions : [],
+                payableByCurrency: Array.isArray(hours?.payableByCurrency) ? hours.payableByCurrency : [],
+              })
               setInterpreterDetails(null)
-              setStaffDetails(null)
             }
           }
         }
@@ -163,7 +338,7 @@ export default function WorkSummaryPage() {
 
     void loadDetails()
     return () => { active = false }
-  }, [range, selectedMember?.role, selectedMember?.userId, t])
+  }, [range, selectedMember?.role, selectedMember?.userId, features?.attendanceEnabled, t])
 
   useEffect(() => {
     const details = detailsRef.current
@@ -177,8 +352,14 @@ export default function WorkSummaryPage() {
     return () => window.clearTimeout(timeout)
   }, [selectedUserId, selectedMember?.userId])
 
-  const formatMinutes = (minutes: number) =>
-    `${Math.floor(minutes / 60)} ${t('workSummary.hoursShort')} ${minutes % 60} ${t('workSummary.minutesShort')}`
+  const formatMinutes = (minutes: number) => {
+    const roundedMinutes = Math.round(Math.max(0, minutes))
+    const hours = Math.floor(roundedMinutes / 60)
+    const remainingMinutes = roundedMinutes % 60
+    return hours > 0
+      ? t('workSummary.durationHoursMinutes', { hours, minutes: remainingMinutes })
+      : `${roundedMinutes} ${t('workSummary.minutesShort')}`
+  }
 
   const formatMoney = (amount: number, currency: string) => {
     try {
@@ -189,9 +370,50 @@ export default function WorkSummaryPage() {
   }
 
   const formatMemberPayable = (member: NonNullable<WorkSummaryOverview>['members'][number]) =>
-    member.payableByCurrency.length === 0
+    !Array.isArray(member.payableByCurrency) || member.payableByCurrency.length === 0
       ? t('workSummary.notConfigured')
       : member.payableByCurrency.map(total => formatMoney(total.amount, total.currency)).join(' · ')
+
+  const toggleMemberAttendance = async (member: AttendanceRosterMember) => {
+    setAttendanceSavingUserId(member.userId)
+    setAttendanceError('')
+    try {
+      if (member.role === 'Staff') {
+        if (member.isWorking) await endStaffAttendance(member.userId)
+        else await startStaffAttendance(member.userId)
+      } else {
+        if (member.isWorking) await endTechnicianAttendance(member.userId)
+        else await startTechnicianAttendance(member.userId)
+      }
+      await Promise.all([loadAttendance(), loadOverview()])
+    } catch {
+      setAttendanceError(t('workSummary.attendanceSaveError'))
+    } finally {
+      setAttendanceSavingUserId('')
+    }
+  }
+
+  const saveTechnicianPayroll = async (paymentMethod: TechnicianPaymentMethod, hourlyRateValue: string) => {
+    if (!selectedMember || selectedMember.role !== 'Technician' || !range) return
+    const hourlyRate = hourlyRateValue.trim() === '' ? null : Number(hourlyRateValue)
+    if (paymentMethod === 'Hourly' && (hourlyRate === null || !Number.isFinite(hourlyRate) || hourlyRate < 0)) {
+      setActionMessage(t('workSummary.invalidHourlyRate'))
+      return
+    }
+    setSaving(true)
+    setActionMessage('')
+    try {
+      const updated = await updateTechnicianPayrollSettings(selectedMember.userId, paymentMethod, hourlyRate)
+      setTechnicianPayrollSettings(updated)
+      setTechnicianDetails(await getTechnicianWork(selectedMember.userId, range.fromUtc, range.toUtc))
+      setActionMessage(t('workSummary.payrollSettingsSaved'))
+      await loadOverview()
+    } catch {
+      setActionMessage(t('workSummary.payrollSettingsError'))
+    } finally {
+      setSaving(false)
+    }
+  }
 
   const saveCorrection = async (sessionId: string, clockInAt: string, clockOutAt: string, reason: string) => {
     if (!selectedMember || !range || !reason.trim() || !clockInAt || !clockOutAt) return
@@ -203,7 +425,7 @@ export default function WorkSummaryPage() {
     setSaving(true)
     setActionMessage('')
     try {
-      await correctStaffSession(
+      await correctUserSession(
         selectedMember.userId,
         sessionId,
         formatDateTimeInput(clockInAt),
@@ -212,9 +434,50 @@ export default function WorkSummaryPage() {
       )
       setActionMessage(t('workSummary.correctionSaved'))
       await loadOverview()
-      setStaffDetails(await getStaffHours(selectedMember.userId, range.fromUtc, range.toUtc))
+      const updatedHours = await getStaffHours(selectedMember.userId, range.fromUtc, range.toUtc)
+      setStaffDetails({
+        ...updatedHours,
+        sessions: Array.isArray(updatedHours?.sessions) ? updatedHours.sessions : [],
+        payableByCurrency: Array.isArray(updatedHours?.payableByCurrency) ? updatedHours.payableByCurrency : [],
+      })
+      if (selectedMember.role === 'Technician') {
+        const updatedTechnicianWork = await getTechnicianWork(selectedMember.userId, range.fromUtc, range.toUtc)
+        setTechnicianDetails({
+          ...updatedTechnicianWork,
+          items: Array.isArray(updatedTechnicianWork?.items) ? updatedTechnicianWork.items : [],
+          payableByCurrency: Array.isArray(updatedTechnicianWork?.payableByCurrency)
+            ? updatedTechnicianWork.payableByCurrency
+            : [],
+        })
+      }
     } catch {
       setActionMessage(t('workSummary.correctionError'))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const saveStaffPayroll = async (hourlyRateValue: string) => {
+    if (!selectedMember || selectedMember.role !== 'Staff' || !range) return
+    const hourlyRate = hourlyRateValue.trim() === '' ? null : Number(hourlyRateValue)
+    if (hourlyRate !== null && (!Number.isFinite(hourlyRate) || hourlyRate < 0)) {
+      setActionMessage(t('workSummary.invalidHourlyRate'))
+      return
+    }
+    setSaving(true)
+    setActionMessage('')
+    try {
+      await updateStaffPayrollSettings(selectedMember.userId, hourlyRate)
+      const updated = await getStaffHours(selectedMember.userId, range.fromUtc, range.toUtc)
+      setStaffDetails({
+        ...updated,
+        sessions: Array.isArray(updated?.sessions) ? updated.sessions : [],
+        payableByCurrency: Array.isArray(updated?.payableByCurrency) ? updated.payableByCurrency : [],
+      })
+      setActionMessage(t('workSummary.staffPayrollSettingsSaved'))
+      await loadOverview()
+    } catch {
+      setActionMessage(t('workSummary.staffPayrollSettingsError'))
     } finally {
       setSaving(false)
     }
@@ -336,6 +599,19 @@ export default function WorkSummaryPage() {
         )}
       </section>
 
+      {(features?.attendanceEnabled || features?.medicalImagingEnabled) && (
+        <ManagerAttendanceDashboard
+          members={employeeAttendance}
+          loading={attendanceLoading}
+          error={attendanceError}
+          savingUserId={attendanceSavingUserId}
+          onToggle={toggleMemberAttendance}
+          t={t}
+          locale={locale}
+          formatMinutes={formatMinutes}
+        />
+      )}
+
       {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
 
       {loading ? (
@@ -344,23 +620,31 @@ export default function WorkSummaryPage() {
         <>
           <section aria-label={t('workSummary.overview')} className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
             <SummaryCard label={t('workSummary.members')} value={overview.memberCount} />
-            <SummaryCard label={t('workSummary.completedSessions')} value={overview.completedSessions} />
-            <SummaryCard label={t('workSummary.totalWorked')} value={formatMinutes(overview.totalWorkedMinutes)} detail={`${overview.workingDays} ${t('workSummary.workingDays').toLowerCase()}`} />
-            <SummaryCard
-              label={t('workSummary.interpretations')}
-              value={overview.totalInterpretations}
-              detail={`${overview.interpretationsWithRate} ${t('workSummary.withRate').toLowerCase()} · ${overview.interpretationsWithoutRate} ${t('workSummary.withoutRate').toLowerCase()}`}
-            />
-            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-              <h2 className="text-sm font-medium text-slate-600">{t('workSummary.payableTotal')}</h2>
-              {overview.payableByCurrency.length === 0
-                ? <p className="mt-2 text-lg font-semibold text-slate-900">{t('workSummary.notConfigured')}</p>
-                : overview.payableByCurrency.map(total => (
-                    <p key={total.currency} className="mt-2 text-lg font-semibold text-slate-900">
-                      {formatMoney(total.amount, total.currency)}
-                    </p>
-                  ))}
-            </div>
+            {hasAttendanceCapability && (
+              <>
+                <SummaryCard label={t('workSummary.completedSessions')} value={overview.completedSessions} />
+                <SummaryCard label={t('workSummary.totalWorked')} value={formatMinutes(overview.totalWorkedMinutes)} detail={`${overview.workingDays} ${t('workSummary.workingDays').toLowerCase()}`} />
+              </>
+            )}
+            {features?.medicalImagingEnabled && (
+              <>
+                <SummaryCard
+                  label={t('workSummary.interpretations')}
+                  value={overview.totalInterpretations}
+                  detail={`${overview.interpretationsWithRate} ${t('workSummary.withRate').toLowerCase()} · ${overview.interpretationsWithoutRate} ${t('workSummary.withoutRate').toLowerCase()}`}
+                />
+                <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                  <h2 className="text-sm font-medium text-slate-600">{t('workSummary.payableTotal')}</h2>
+                  {overview.payableByCurrency.length === 0
+                    ? <p className="mt-2 text-lg font-semibold text-slate-900">{t('workSummary.notConfigured')}</p>
+                    : overview.payableByCurrency.map(total => (
+                        <p key={total.currency} className="mt-2 text-lg font-semibold text-slate-900">
+                          {formatMoney(total.amount, total.currency)}
+                        </p>
+                      ))}
+                </div>
+              </>
+            )}
           </section>
 
           <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
@@ -377,10 +661,10 @@ export default function WorkSummaryPage() {
                     <tr>
                       <th className="px-4 py-3 text-start">{t('workSummary.name')}</th>
                       <th className="px-4 py-3 text-start">{t('workSummary.role')}</th>
-                      <th className="px-4 py-3 text-start">{t('workSummary.worked')}</th>
-                      <th className="px-4 py-3 text-start">{t('workSummary.completedWorkCount')}</th>
-                      <th className="px-4 py-3 text-start">{t('workSummary.attendance')}</th>
-                      <th className="px-4 py-3 text-start">{t('workSummary.payableTotal')}</th>
+                      {hasAttendanceCapability && <th className="px-4 py-3 text-start">{t('workSummary.worked')}</th>}
+                      {features?.medicalImagingEnabled && <th className="px-4 py-3 text-start">{t('workSummary.completedWorkCount')}</th>}
+                      {hasAttendanceCapability && <th className="px-4 py-3 text-start">{t('workSummary.attendance')}</th>}
+                      {hasPayrollColumn && <th className="px-4 py-3 text-start">{t('workSummary.payableTotal')}</th>}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -405,31 +689,40 @@ export default function WorkSummaryPage() {
                         <td className="px-4 py-3 font-medium text-slate-900">
                           {member.fullName}
                         </td>
-                        <td className="px-4 py-3 text-slate-600">{t(`workSummary.roles.${member.role.toLowerCase()}`)}</td>
-                        <td className="px-4 py-3 text-slate-600">
-                          {member.role === 'Staff'
-                            ? formatMinutes(member.totalWorkedMinutes ?? 0)
-                            : t('workSummary.notApplicable')}
-                        </td>
-                        <td className="px-4 py-3 text-slate-600">
-                          {member.role === 'Interpreter'
-                            ? member.totalInterpretations
-                            : member.role === 'Technician'
-                              ? member.totalExaminations
-                            : t('workSummary.notApplicable')}
-                        </td>
-                        <td className="px-4 py-3 text-slate-600">
-                          {member.role === 'Staff'
-                            ? member.isClockedIn
+                        <td className="px-4 py-3 text-slate-600">{getRoleDisplay(member.role, member.roleLabel)}</td>
+                        {hasAttendanceCapability && (
+                          <td className="px-4 py-3 text-slate-600">
+                            {hasAttendanceForMember(member.role)
+                              ? formatMinutes(member.totalWorkedMinutes ?? 0)
+                              : t('workSummary.notApplicable')}
+                          </td>
+                        )}
+                        {features?.medicalImagingEnabled && (
+                          <td className="px-4 py-3 text-slate-600">
+                            {member.role === 'Staff'
+                              ? member.completedSessions
+                              : member.role === 'Interpreter'
+                                ? member.totalInterpretations
+                                : member.totalExaminations}
+                          </td>
+                        )}
+                        {hasAttendanceCapability && (
+                          <td className="px-4 py-3 text-slate-600">
+                            {!hasAttendanceForMember(member.role)
+                              ? t('workSummary.notApplicable')
+                              : member.isClockedIn
                               ? `${t('workSummary.clockedIn')}${member.clockInAt ? ` · ${new Date(member.clockInAt).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' })}` : ''}`
-                              : t('workSummary.notClockedIn')
-                            : t('workSummary.notApplicable')}
-                        </td>
-                        <td className="px-4 py-3 text-slate-600">
-                          {member.role === 'Staff'
-                            ? t('workSummary.notApplicable')
-                            : formatMemberPayable(member)}
-                        </td>
+                              : t('workSummary.notClockedIn')}
+                          </td>
+                        )}
+                        {hasPayrollColumn && (
+                          <td className="px-4 py-3 text-slate-600">
+                            {member.role === 'Staff' && features?.attendanceEnabled ||
+                              member.role !== 'Staff' && features?.medicalImagingEnabled
+                              ? formatMemberPayable(member)
+                              : t('workSummary.notApplicable')}
+                          </td>
+                        )}
                       </tr>
                     ))}
                   </tbody>
@@ -452,34 +745,43 @@ export default function WorkSummaryPage() {
                     <span className="flex flex-wrap items-start justify-between gap-2">
                       <span className="font-semibold text-slate-900">{member.fullName}</span>
                       <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700">
-                        {t(`workSummary.roles.${member.role.toLowerCase()}`)}
+                        {getRoleDisplay(member.role, member.roleLabel)}
                       </span>
                     </span>
                     <span className="mt-4 grid grid-cols-2 gap-3 text-sm">
-                      <MemberMetric
-                        label={t('workSummary.worked')}
-                        value={member.role === 'Staff'
-                          ? formatMinutes(member.totalWorkedMinutes ?? 0)
-                          : t('workSummary.notApplicable')}
-                      />
-                      <MemberMetric
-                        label={t('workSummary.completedWorkCount')}
-                        value={member.role === 'Interpreter'
-                          ? `${t('workSummary.interpretations')}: ${member.totalInterpretations ?? 0}`
-                          : member.role === 'Technician'
-                            ? `${t('workSummary.examinations')}: ${member.totalExaminations ?? 0}`
-                            : t('workSummary.notApplicable')}
-                      />
-                      <MemberMetric
-                        label={t('workSummary.attendance')}
-                        value={member.role === 'Staff'
-                          ? member.isClockedIn ? t('workSummary.clockedIn') : t('workSummary.notClockedIn')
-                          : t('workSummary.notApplicable')}
-                      />
-                      {member.role !== 'Staff' && (
+                      {hasAttendanceCapability && (
+                        <>
+                          <MemberMetric
+                            label={t('workSummary.worked')}
+                            value={hasAttendanceForMember(member.role)
+                              ? formatMinutes(member.totalWorkedMinutes ?? 0)
+                              : t('workSummary.notApplicable')}
+                          />
+                          <MemberMetric
+                            label={t('workSummary.attendance')}
+                            value={!hasAttendanceForMember(member.role)
+                              ? t('workSummary.notApplicable')
+                              : member.isClockedIn ? t('workSummary.clockedIn') : t('workSummary.notClockedIn')}
+                          />
+                        </>
+                      )}
+                      {features?.medicalImagingEnabled && (
+                        <MemberMetric
+                          label={t('workSummary.completedWorkCount')}
+                          value={member.role === 'Interpreter'
+                            ? `${t('workSummary.interpretations')}: ${member.totalInterpretations ?? 0}`
+                            : member.role === 'Technician'
+                              ? `${t('workSummary.examinations')}: ${member.totalExaminations ?? 0}`
+                              : `${t('workSummary.completedSessions')}: ${member.completedSessions ?? 0}`}
+                        />
+                      )}
+                      {hasPayrollColumn && (
                         <MemberMetric
                           label={t('workSummary.payableTotal')}
-                          value={formatMemberPayable(member)}
+                          value={member.role === 'Staff' && features?.attendanceEnabled ||
+                            member.role !== 'Staff' && features?.medicalImagingEnabled
+                            ? formatMemberPayable(member)
+                            : t('workSummary.notApplicable')}
                         />
                       )}
                     </span>
@@ -505,7 +807,7 @@ export default function WorkSummaryPage() {
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <h2 className="text-lg font-semibold text-slate-900">{selectedMember.fullName}</h2>
                 <span className="rounded-full bg-primary-50 px-3 py-1 text-sm font-medium text-primary-800">
-                  {t(`workSummary.roles.${selectedMember.role.toLowerCase()}`)}
+                  {getRoleDisplay(selectedMember.role, selectedMember.roleLabel)}
                 </span>
               </div>
               {detailsLoading ? (
@@ -514,7 +816,7 @@ export default function WorkSummaryPage() {
                 <p role="alert" className="text-sm text-red-700">{detailsError}</p>
               ) : selectedMember.role === 'Staff' && staffDetails ? (
                 <div className="space-y-3">
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-6">
                     <MetricCard
                       icon={<CalendarDays aria-hidden="true" className="h-5 w-5" />}
                       label={t('workSummary.workingDays')}
@@ -531,6 +833,21 @@ export default function WorkSummaryPage() {
                       value={formatMinutes(staffDetails.totalWorkedMinutes)}
                     />
                     <MetricCard
+                      icon={<DollarSign aria-hidden="true" className="h-5 w-5" />}
+                      label={t('workSummary.hourlyRate')}
+                      value={staffDetails.hourlyRate == null || !staffDetails.hourlyRateCurrency
+                        ? t('workSummary.notConfigured')
+                        : formatMoney(staffDetails.hourlyRate, staffDetails.hourlyRateCurrency)}
+                    />
+                    <MetricCard
+                      icon={<DollarSign aria-hidden="true" className="h-5 w-5" />}
+                      label={t('workSummary.payableTotal')}
+                      value={formatMemberPayable({
+                        ...selectedMember,
+                        payableByCurrency: staffDetails.payableByCurrency ?? [],
+                      })}
+                    />
+                    <MetricCard
                       icon={<FileText aria-hidden="true" className="h-5 w-5" />}
                       label={t('workSummary.attendance')}
                       value={selectedMember.isClockedIn
@@ -538,8 +855,16 @@ export default function WorkSummaryPage() {
                         : t('workSummary.notClockedIn')}
                     />
                   </div>
+                  <StaffPayrollForm
+                    hourlyRate={staffDetails.hourlyRate}
+                    currency={staffDetails.hourlyRateCurrency}
+                    saving={saving}
+                    message={actionMessage}
+                    onSave={saveStaffPayroll}
+                    t={t}
+                  />
                   <div className="space-y-3">
-                    {staffDetails.sessions.map(session => (
+                    {(Array.isArray(staffDetails.sessions) ? staffDetails.sessions : []).map(session => (
                       <CorrectionForm
                         key={session.sessionId}
                         session={session}
@@ -547,10 +872,11 @@ export default function WorkSummaryPage() {
                         message={actionMessage}
                         onSave={saveCorrection}
                         t={t}
+                        formatMinutes={formatMinutes}
                         locale={locale}
                       />
                     ))}
-                    {staffDetails.sessions.length === 0 && (
+                    {(!Array.isArray(staffDetails.sessions) || staffDetails.sessions.length === 0) && (
                       <p className="text-sm text-slate-500">{t('workSummary.noSessions')}</p>
                     )}
                   </div>
@@ -570,13 +896,20 @@ export default function WorkSummaryPage() {
               ) : selectedMember.role === 'Technician' && technicianDetails ? (
                 <TechnicianDetails
                   summary={technicianDetails}
+                  attendanceSummary={staffDetails}
+                  isWorking={selectedMember.isClockedIn === true}
+                  payrollSettings={technicianPayrollSettings}
                   rates={technicianRates.filter(rate => rate.technicianUserId === selectedMember.userId)}
                   saving={saving}
                   actionMessage={actionMessage}
                   formatMoney={formatMoney}
                   formatDateTime={(value) => new Date(value).toLocaleString(locale)}
+                  formatMinutes={formatMinutes}
+                  locale={locale}
                   onSaveRate={updateRate}
                   onDeactivateRate={deactivateRate}
+                  onSavePayrollSettings={saveTechnicianPayroll}
+                  onSaveCorrection={saveCorrection}
                   t={t}
                 />
               ) : null}
@@ -585,6 +918,134 @@ export default function WorkSummaryPage() {
         </>
       )}
     </main>
+  )
+}
+
+function ManagerAttendanceDashboard({
+  members,
+  loading,
+  error,
+  savingUserId,
+  onToggle,
+  t,
+  locale,
+  formatMinutes,
+}: {
+  members: AttendanceRosterMember[]
+  loading: boolean
+  error: string
+  savingUserId: string
+  onToggle: (member: AttendanceRosterMember) => Promise<void>
+  t: (key: string) => string
+  locale: string
+  formatMinutes: (minutes: number) => string
+}) {
+  const renderRoster = (members: AttendanceRosterMember[]) => (
+    <div>
+      {members.length === 0 ? (
+        <p className="text-sm text-slate-500">{t('workSummary.noAttendanceMembers')}</p>
+      ) : (
+        <ul className="space-y-2">
+          {members.map(member => (
+            <li key={member.userId} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-100 p-3">
+              <div>
+                <p className="font-medium text-slate-900">
+                  {member.fullName}
+                  <span className="ms-2 text-sm font-normal text-slate-600">
+                    {member.roleLabel?.trim() || t(`workSummary.roles.${member.role.toLowerCase()}`)}
+                  </span>
+                </p>
+                <p className="text-sm text-slate-600">
+                  {member.isWorking
+                    ? `${t('workSummary.workingSince')} ${member.workingSince ? new Date(member.workingSince).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' }) : ''}`
+                    : t('workSummary.notWorking')}
+                  {' · '}{t('workSummary.todayCompleted')}: {formatMinutes(member.todayCompletedMinutes)}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={loading || savingUserId === member.userId}
+                onClick={() => void onToggle(member)}
+                className={`rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60 ${
+                  member.isWorking ? 'bg-red-600 hover:bg-red-700' : 'bg-emerald-600 hover:bg-emerald-700'
+                }`}
+              >
+                {savingUserId === member.userId
+                  ? t('workSummary.saving')
+                  : member.isWorking
+                    ? t('workSummary.endWork')
+                    : t('workSummary.startWork')}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+
+  return (
+    <section aria-label={t('workSummary.employeeAttendance')} className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-xl font-semibold text-slate-900">{t('workSummary.employeeAttendance')}</h2>
+        <p className="text-sm font-medium text-slate-600">
+          {t('workSummary.workingNow')}: {members.filter(member => member.isWorking).length}
+        </p>
+      </div>
+      {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+      {loading && <p className="text-sm text-slate-500">{t('workSummary.loading')}</p>}
+      {renderRoster(members)}
+    </section>
+  )
+}
+
+function StaffPayrollForm({
+  hourlyRate,
+  currency,
+  saving,
+  message,
+  onSave,
+  t,
+}: {
+  hourlyRate: number | null
+  currency: string | null
+  saving: boolean
+  message: string
+  onSave: (hourlyRate: string) => Promise<void>
+  t: (key: string) => string
+}) {
+  const [value, setValue] = useState(hourlyRate == null ? '' : String(hourlyRate))
+
+  useEffect(() => {
+    setValue(hourlyRate == null ? '' : String(hourlyRate))
+  }, [hourlyRate])
+
+  return (
+    <section className="rounded-xl border border-slate-200 bg-white p-4">
+      <h3 className="mb-3 font-semibold text-slate-900">{t('workSummary.staffHourlyPayroll')}</h3>
+      <form
+        className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end"
+        onSubmit={event => {
+          event.preventDefault()
+          void onSave(value)
+        }}
+      >
+        <label className="text-sm text-slate-700">
+          {t('workSummary.hourlyRate')}{currency ? ` (${currency})` : ''}
+          <input
+            type="number"
+            min="0"
+            step="0.01"
+            value={value}
+            onChange={event => setValue(event.target.value)}
+            className="input mt-1 w-full"
+          />
+        </label>
+        <button type="submit" disabled={saving} className="btn-primary btn-md disabled:opacity-60">
+          {saving ? t('workSummary.saving') : t('workSummary.savePayrollSettings')}
+        </button>
+      </form>
+      {message && <p role="status" className="mt-2 text-sm text-slate-600">{message}</p>}
+    </section>
   )
 }
 
@@ -627,6 +1088,7 @@ function CorrectionForm({
   message,
   onSave,
   t,
+  formatMinutes,
   locale,
 }: {
   session: StaffHoursSummary['sessions'][number]
@@ -634,6 +1096,7 @@ function CorrectionForm({
   message: string
   onSave: (sessionId: string, clockInAt: string, clockOutAt: string, reason: string) => Promise<void>
   t: (key: string) => string
+  formatMinutes: (minutes: number) => string
   locale: string
 }) {
   const [editing, setEditing] = useState(false)
@@ -653,7 +1116,7 @@ function CorrectionForm({
           {new Date(session.clockInAt).toLocaleString(locale)}
           <span className="mx-2">–</span>
           {new Date(session.clockOutAt).toLocaleString(locale)}
-          <span className="ms-2 font-medium">{t('workSummary.duration')}: {session.workedMinutesInRange} {t('workSummary.minutesShort')}</span>
+          <span className="ms-2 font-medium">{t('workSummary.duration')}: {formatMinutes(session.workedMinutesInRange)}</span>
         </p>
         <button type="button" onClick={() => setEditing(value => !value)} className="text-sm font-medium text-primary-700 hover:underline">
           {editing ? t('workSummary.cancel') : t('workSummary.correct')}
@@ -817,28 +1280,57 @@ function InterpreterDetails({
 
 function TechnicianDetails({
   summary,
+  attendanceSummary,
+  isWorking,
+  payrollSettings,
   rates,
   saving,
   actionMessage,
   formatMoney,
   formatDateTime,
+  formatMinutes,
+  locale,
   onSaveRate,
   onDeactivateRate,
+  onSavePayrollSettings,
+  onSaveCorrection,
   t,
 }: {
   summary: TechnicianWorkSummary
+  attendanceSummary: StaffHoursSummary | null
+  isWorking: boolean
+  payrollSettings: TechnicianPayrollSettings | null
   rates: TechnicianRate[]
   saving: boolean
   actionMessage: string
   formatMoney: (amount: number, currency: string) => string
   formatDateTime: (value: string) => string
+  formatMinutes: (minutes: number) => string
+  locale: string
   onSaveRate: (modality: 'XRay' | 'US', amount: string) => Promise<void>
   onDeactivateRate: (rateId: string) => Promise<void>
+  onSavePayrollSettings: (paymentMethod: TechnicianPaymentMethod, hourlyRate: string) => Promise<void>
+  onSaveCorrection: (sessionId: string, clockInAt: string, clockOutAt: string, reason: string) => Promise<void>
   t: (key: string) => string
 }) {
+  const [paymentMethod, setPaymentMethod] = useState<TechnicianPaymentMethod>(summary.paymentMethod)
+  const [hourlyRate, setHourlyRate] = useState(
+    payrollSettings?.hourlyRate == null
+      ? summary.hourlyRate == null ? '' : String(summary.hourlyRate)
+      : String(payrollSettings.hourlyRate),
+  )
+
+  useEffect(() => {
+    setPaymentMethod(payrollSettings?.paymentMethod ?? summary.paymentMethod)
+    const rate = payrollSettings?.hourlyRate ?? summary.hourlyRate
+    setHourlyRate(rate == null ? '' : String(rate))
+  }, [payrollSettings, summary.paymentMethod, summary.hourlyRate])
+
+  const isHourly = paymentMethod === 'Hourly'
+
   return (
     <div className="space-y-5">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-6">
         <MetricCard
           icon={<FileText aria-hidden="true" className="h-5 w-5" />}
           label={t('workSummary.completedExaminations')}
@@ -855,15 +1347,54 @@ function TechnicianDetails({
           value={summary.countsByPayrollModality.find(item => item.payrollModality === 'US')?.count ?? 0}
         />
         <MetricCard
-          icon={<CheckCircle2 aria-hidden="true" className="h-5 w-5" />}
-          label={t('workSummary.withRate')}
-          value={summary.examinationsWithRate}
+          icon={<CalendarDays aria-hidden="true" className="h-5 w-5" />}
+          label={t('workSummary.workingDays')}
+          value={attendanceSummary?.workingDays ?? 0}
         />
         <MetricCard
-          icon={<AlertCircle aria-hidden="true" className="h-5 w-5" />}
-          label={t('workSummary.withoutRate')}
-          value={summary.examinationsWithoutRate}
+          icon={<CheckCircle2 aria-hidden="true" className="h-5 w-5" />}
+          label={t('workSummary.completedSessions')}
+          value={attendanceSummary?.completedSessions ?? 0}
         />
+        <MetricCard
+          icon={<Clock3 aria-hidden="true" className="h-5 w-5" />}
+          label={t('workSummary.totalWorked')}
+          value={formatMinutes(attendanceSummary?.totalWorkedMinutes ?? 0)}
+        />
+        <MetricCard
+          icon={<FileText aria-hidden="true" className="h-5 w-5" />}
+          label={t('workSummary.attendance')}
+          value={isWorking ? t('workSummary.clockedIn') : t('workSummary.notClockedIn')}
+        />
+        {isHourly ? (
+          <>
+            <MetricCard
+              icon={<Clock3 aria-hidden="true" className="h-5 w-5" />}
+              label={t('workSummary.completedWorkMinutes')}
+              value={formatMinutes(summary.completedWorkMinutes)}
+            />
+            <MetricCard
+              icon={<DollarSign aria-hidden="true" className="h-5 w-5" />}
+              label={t('workSummary.hourlyRate')}
+              value={summary.hourlyRate == null || !summary.hourlyRateCurrency
+                ? t('workSummary.notConfigured')
+                : formatMoney(summary.hourlyRate, summary.hourlyRateCurrency)}
+            />
+          </>
+        ) : (
+          <>
+            <MetricCard
+              icon={<CheckCircle2 aria-hidden="true" className="h-5 w-5" />}
+              label={t('workSummary.withRate')}
+              value={summary.examinationsWithRate}
+            />
+            <MetricCard
+              icon={<AlertCircle aria-hidden="true" className="h-5 w-5" />}
+              label={t('workSummary.withoutRate')}
+              value={summary.examinationsWithoutRate}
+            />
+          </>
+        )}
       </div>
 
       <section
@@ -883,7 +1414,7 @@ function TechnicianDetails({
                 {formatMoney(total.amount, total.currency)}
               </p>
             ))}
-        {summary.examinationsWithoutRate > 0 && (
+        {!isHourly && summary.examinationsWithoutRate > 0 && (
           <p role="status" className="mt-3 flex items-start gap-2 text-sm font-medium text-amber-800">
             <AlertCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
             <span>
@@ -894,7 +1425,67 @@ function TechnicianDetails({
         )}
       </section>
 
-      <div>
+      <section className="rounded-xl border border-slate-200 bg-white p-4">
+        <h3 className="mb-3 font-semibold text-slate-900">{t('workSummary.paymentMethod')}</h3>
+        <form
+          className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end"
+          onSubmit={event => {
+            event.preventDefault()
+            void onSavePayrollSettings(paymentMethod, hourlyRate)
+          }}
+        >
+          <label className="text-sm text-slate-700">
+            {t('workSummary.paymentMethod')}
+            <select
+              value={paymentMethod}
+              onChange={event => setPaymentMethod(event.target.value as TechnicianPaymentMethod)}
+              className="input mt-1 w-full"
+            >
+              <option value="PerExam">{t('workSummary.perExam')}</option>
+              <option value="Hourly">{t('workSummary.hourly')}</option>
+            </select>
+          </label>
+          {paymentMethod === 'Hourly' && (
+            <label className="text-sm text-slate-700">
+              {t('workSummary.hourlyRate')}
+              <input
+                required
+                min="0"
+                step="0.01"
+                type="number"
+                value={hourlyRate}
+                onChange={event => setHourlyRate(event.target.value)}
+                className="input mt-1 w-full"
+              />
+            </label>
+          )}
+          <button type="submit" disabled={saving} className="btn-primary btn-md disabled:opacity-60">
+            {saving ? t('workSummary.saving') : t('workSummary.savePaymentMethod')}
+          </button>
+        </form>
+        {isHourly && <p className="mt-2 text-xs text-slate-500">{t('workSummary.tenantCurrency')}</p>}
+        {actionMessage && <p role="status" className="mt-2 text-sm text-slate-600">{actionMessage}</p>}
+      </section>
+
+      <div className="space-y-3">
+        {(Array.isArray(attendanceSummary?.sessions) ? attendanceSummary.sessions : []).map(session => (
+          <CorrectionForm
+            key={session.sessionId}
+            session={session}
+            saving={saving}
+            message={actionMessage}
+            onSave={onSaveCorrection}
+            t={t}
+            formatMinutes={formatMinutes}
+            locale={locale}
+          />
+        ))}
+        {(!attendanceSummary || attendanceSummary.sessions.length === 0) && (
+          <p className="text-sm text-slate-500">{t('workSummary.noSessions')}</p>
+        )}
+      </div>
+
+      {paymentMethod === 'PerExam' && <div>
         <h3 className="mb-2 font-semibold text-slate-900">{t('workSummary.technicianRateManagement')}</h3>
         <p className="mb-3 text-sm text-slate-500">{t('workSummary.tenantCurrency')}</p>
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -915,8 +1506,7 @@ function TechnicianDetails({
             )
           })}
         </div>
-        {actionMessage && <p role="status" className="mt-2 text-sm text-slate-600">{actionMessage}</p>}
-      </div>
+      </div>}
 
       <div>
         <h3 className="mb-2 font-semibold text-slate-900">{t('workSummary.completedExaminations')}</h3>
@@ -927,11 +1517,11 @@ function TechnicianDetails({
                 <time dateTime={item.performedAt} className="font-medium text-slate-800">{formatDateTime(item.performedAt)}</time>
                 <span className="ms-2 text-slate-600">{item.originalModality}</span>
               </div>
-              <p className="text-slate-700">
+              {!isHourly && <p className="text-slate-700">
                 {item.rateAmount === null || !item.currency
                   ? t('workSummary.notConfigured')
                   : formatMoney(item.rateAmount, item.currency)}
-              </p>
+              </p>}
             </article>
           ))}
           {summary.items.length === 0 && <p className="text-sm text-slate-500">{t('workSummary.noExaminations')}</p>}

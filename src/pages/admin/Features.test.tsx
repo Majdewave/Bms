@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import '@testing-library/jest-dom/vitest'
 
 const mocks = vi.hoisted(() => ({
@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   reloadFeatures: vi.fn(),
   reloadDepartmentFeatures: vi.fn(),
   isMedicalImagingEntitled: vi.fn(),
+  isAttendanceEntitled: vi.fn(),
 }))
 
 vi.mock('@/api/apiClient', () => ({
@@ -17,6 +18,9 @@ vi.mock('@/api/apiClient', () => ({
 }))
 vi.mock('@/api/medicalImagingEntitlement', () => ({
   isMedicalImagingEntitled: mocks.isMedicalImagingEntitled,
+}))
+vi.mock('@/api/attendanceEntitlement', () => ({
+  isAttendanceEntitled: mocks.isAttendanceEntitled,
 }))
 vi.mock('@/contexts/FeatureContext', () => ({
   useFeatures: () => ({ reload: mocks.reloadFeatures }),
@@ -41,6 +45,7 @@ const featureSettings = {
   whatsAppEnabled: false,
   notDocumentedEnabled: false,
   medicalImagingEnabled: true,
+  attendanceEnabled: true,
 }
 
 describe('Medical Imaging feature toggle entitlement', () => {
@@ -49,6 +54,7 @@ describe('Medical Imaging feature toggle entitlement', () => {
     await i18n.changeLanguage('en')
     mocks.get.mockResolvedValue(featureSettings)
     mocks.isMedicalImagingEntitled.mockResolvedValue(false)
+    mocks.isAttendanceEntitled.mockResolvedValue(false)
   })
 
   afterEach(cleanup)
@@ -58,8 +64,8 @@ describe('Medical Imaging feature toggle entitlement', () => {
 
     expect(await screen.findByText('Medical Imaging is available on active Trial and Enterprise plans.')).toBeInTheDocument()
     const switches = await screen.findAllByRole('switch')
-    expect(switches[switches.length - 1]).toBeDisabled()
-    expect(switches[switches.length - 1]).toHaveAttribute('aria-checked', 'false')
+    expect(switches[switches.length - 2]).toBeDisabled()
+    expect(switches[switches.length - 2]).toHaveAttribute('aria-checked', 'false')
   })
 
   it('keeps the existing toggle available for an entitled plan', async () => {
@@ -67,7 +73,28 @@ describe('Medical Imaging feature toggle entitlement', () => {
     render(<AdminFeatures />)
 
     const switches = await screen.findAllByRole('switch')
+    expect(switches[switches.length - 2]).toBeEnabled()
+    expect(switches[switches.length - 2]).toHaveAttribute('aria-checked', 'true')
+  })
+
+  it('locks attendance for an ineligible plan and enables it when entitled', async () => {
+    render(<AdminFeatures />)
+
+    expect(await screen.findByText('Attendance management is available on eligible Trial and Enterprise plans.')).toBeInTheDocument()
+    let switches = await screen.findAllByRole('switch')
+    expect(switches[switches.length - 1]).toBeDisabled()
+    expect(switches[switches.length - 1]).toHaveAttribute('aria-checked', 'false')
+
+    cleanup()
+    mocks.isAttendanceEntitled.mockResolvedValue(true)
+    render(<AdminFeatures />)
+    switches = await screen.findAllByRole('switch')
     expect(switches[switches.length - 1]).toBeEnabled()
     expect(switches[switches.length - 1]).toHaveAttribute('aria-checked', 'true')
+    fireEvent.click(switches[switches.length - 1])
+    await waitFor(() => expect(mocks.put).toHaveBeenCalledWith(
+      '/api/features',
+      expect.objectContaining({ attendanceEnabled: false }),
+    ))
   })
 })

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import '@testing-library/jest-dom/vitest'
 import { MemoryRouter, useLocation } from 'react-router-dom'
+import { ApiError } from '@/api/apiClient'
 import type { InterpreterRequestListItem } from '@/api/interpreterPortal'
 
 const mocks = vi.hoisted(() => ({
@@ -199,6 +200,47 @@ describe('Interpreter interpretation queue', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
     expect(screen.getAllByTestId('interpreter-request-card')).toHaveLength(5)
     expect(screen.getByText('Found 5 examinations')).toBeInTheDocument()
+  })
+
+  it('shows a Medical Imaging unavailable state for the API 403 without crashing', async () => {
+    mocks.getInterpretationRequests.mockRejectedValue(
+      new ApiError('medical_imaging_unavailable', 403, { error: 'medical_imaging_unavailable' }),
+    )
+
+    renderPage()
+
+    expect(await screen.findByText('Medical Imaging is unavailable')).toBeInTheDocument()
+    expect(screen.getByText('Medical Imaging is not enabled for this account. Contact your administrator.')).toBeInTheDocument()
+    expect(screen.queryByTestId('interpreter-request-card')).not.toBeInTheDocument()
+  })
+
+  it('shows a distinct unauthorized state for other 403 responses', async () => {
+    mocks.getInterpretationRequests.mockRejectedValue(
+      new ApiError('Forbidden', 403, { forbidden: true }),
+    )
+
+    renderPage()
+
+    expect(await screen.findByText('Interpreter access is unavailable')).toBeInTheDocument()
+    expect(screen.getByText('Your account is not authorized to access these interpretation requests. Contact your administrator.')).toBeInTheDocument()
+  })
+
+  it('shows the request error state for network failures', async () => {
+    mocks.getInterpretationRequests.mockRejectedValue(new TypeError('Network unavailable'))
+
+    renderPage()
+
+    expect(await screen.findByText('We could not load the examinations')).toBeInTheDocument()
+    expect(screen.getByText('The assigned examinations could not be loaded right now.')).toBeInTheDocument()
+  })
+
+  it('shows the legitimate empty state for a successful empty list', async () => {
+    mocks.getInterpretationRequests.mockResolvedValue([])
+
+    renderPage()
+
+    expect(await screen.findByText('No examinations are currently waiting for interpretation')).toBeInTheDocument()
+    expect(screen.getByText('Found 0 examinations')).toBeInTheDocument()
   })
 
   it('supports RTL layout and keeps search full-width on narrow screens', async () => {

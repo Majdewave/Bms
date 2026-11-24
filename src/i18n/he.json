@@ -1,11 +1,12 @@
 {
   "workSummary": {
-    "attendanceLoadError": "לא ניתן לטעון את מצב הנוכחות. יש לרענן ולנסות שוב.",
+    "attendanceLoadError": "לא ניתן לטעון את נתוני הנוכחות. יש לרענן ולנסות שוב.",
     "clockOutConflict": "לא נמצאה נוכחות פתוחה. יש לרענן ולנסות שוב.",
     "clockInConflict": "את/ה כבר נמצא/ת בעבודה. יש לרענן כדי לראות את המפגש הנוכחי.",
     "attendanceSaveError": "לא ניתן לעדכן את הנוכחות. יש לנסות שוב.",
     "hoursShort": "שע׳",
     "minutesShort": "דק׳",
+    "durationHoursMinutes": "{{hours}} שע׳ {{minutes}} דק׳",
     "myAttendance": "הנוכחות שלי",
     "loading": "סיכום העבודה נטען...",
     "saving": "שומר...",
@@ -14,7 +15,7 @@
     "clockOut": "סיום עבודה",
     "clockIn": "תחילת עבודה",
     "title": "סיכום עבודה",
-    "subtitle": "סקירת שעות הצוות, עבודת המפענחים והטכנאים ומצב הנוכחות הנוכחי.",
+    "subtitle": "סקירת נוכחות ושעות עובדים, לצד שכר המפענחים והטכנאים.",
     "open": "סיכום עבודה",
     "back": "חזרה לניהול הצוות",
     "period": "תקופת הסיכום",
@@ -28,6 +29,7 @@
     "invalidDateRange": "יש לבחור טווח תאריכים תקין.",
     "overviewLoadError": "לא ניתן לטעון את סיכום העבודה. יש לנסות שוב.",
     "detailsLoadError": "לא ניתן לטעון את פרטי איש הצוות.",
+    "attendanceUnavailable": "נוכחות הצוות אינה מופעלת עבור העסק הזה.",
     "members": "אנשי צוות",
     "totalWorked": "זמן עבודה שהושלם",
     "workingDays": "ימי עבודה",
@@ -81,7 +83,31 @@
     "rateAmount": "סכום לפענוח",
     "tenantCurrency": "התעריפים מחושבים במטבע העסק.",
     "saveRate": "שמירת תעריף",
-    "removeRate": "ביטול תעריף"
+    "removeRate": "ביטול תעריף",
+    "attendanceDashboard": "לוח נוכחות",
+    "employeeAttendance": "נוכחות עובדים",
+    "workingNow": "עובדים כעת",
+    "staffAttendance": "נוכחות הצוות",
+    "technicianAttendance": "נוכחות הטכנאים",
+    "noAttendanceMembers": "לא נמצאו אנשי צוות.",
+    "workingSince": "בעבודה מאז",
+    "notWorking": "לא בעבודה",
+    "todayCompleted": "הושלם היום",
+    "startWork": "התחלת עבודה",
+    "endWork": "סיום עבודה",
+    "paymentMethod": "שיטת תשלום",
+    "perExam": "לפי בדיקה",
+    "hourly": "לפי שעה",
+    "hourlyRate": "תעריף לשעה",
+    "staffHourlyPayroll": "שכר שעתי לצוות",
+    "savePayrollSettings": "שמירת הגדרות שכר",
+    "staffPayrollSettingsSaved": "התעריף השעתי נשמר עבור עבודה עתידית.",
+    "staffPayrollSettingsError": "לא ניתן לעדכן את התעריף השעתי.",
+    "completedWorkMinutes": "דקות עבודה שהושלמו",
+    "savePaymentMethod": "שמירת הגדרות תשלום",
+    "payrollSettingsError": "לא ניתן לעדכן את הגדרות התשלום לטכנאי.",
+    "payrollSettingsSaved": "הגדרות התשלום לטכנאי נשמרו.",
+    "invalidHourlyRate": "יש להזין תעריף שעתי תקין שאינו שלילי."
   },
   "pm": {
     "workspaceTitle": "כרטיס לקוח",
@@ -640,6 +666,7 @@
     "viewImage": "הצג תמונה",
     "viewImages": "הצג תמונות",
     "downloadStudy": "הורד בדיקה",
+    "downloadStudyAsImage": "הורד בדיקה כתמונה",
     "studyDownloadPreparing": "מכין הורדה...",
     "studyDownloadUnavailable": "הבדיקה המלאה אינה זמינה כרגע להורדה.",
     "studyDownloadFailed": "לא ניתן להוריד את הבדיקה. נסה שוב.",
@@ -710,7 +737,18 @@
     "modalitySc": "Secondary Capture (SC)",
     "modalityOt": "אחר (OT)",
     "modalityIo": "צילום שיניים (IO)",
-    "modalityEcg": "ECG"
+    "modalityEcg": "ECG",
+    "deliveryStatus": {
+      "title": "סטטוס שליחה ללקוח",
+      "description": "מעקב ידני בלבד; לא נשלחת הודעה אוטומטית.",
+      "sentToClient": "נשלח ללקוח",
+      "notSent": "לא סומן כנשלח",
+      "markSent": "סמן כנשלח ללקוח",
+      "markNotSent": "ביטול סימון נשלח",
+      "saving": "שומר...",
+      "saved": "סטטוס השליחה עודכן.",
+      "error": "לא ניתן לעדכן את סטטוס השליחה. יש לנסות שוב."
+    }
   },
   "billing": {
     "error": "אירעה שגיאה, נסה שוב",
@@ -877,7 +915,7 @@
   "nav": {
     "mainMenu": "תפריט ראשי",
     "allClients": "כל הלקוחות",
-    "allAppointments": "כל הפגישות",
+    "allAppointments": "פגישות ותורים",
     "allInvoices": "כל החשבוניות",
     "reports": "דוחות",
     "staff": "ניהול צוות",
@@ -932,7 +970,7 @@
   "appointments": {
     "title": "פגישות",
     "new": "פגישה חדשה",
-    "subtitle": "נהל את כל הפגישות של הלקוחות",
+    "subtitle": "נהל את כל הפגישות והתורים של הלקוחות",
     "create": "צור פגישה",
     "createTitle": "צור פגישה",
     "editTitle": "ערוך פגישה",
@@ -1152,9 +1190,9 @@
       "title": "הפגישות שלי",
       "subtitle": "צפה בפגישות המתוזמנות והקודמות שלך",
       "filters": {
-        "all": "כל הפגישות",
-        "upcoming": "מתקרבות",
-        "past": "עבר"
+        "all": "כל הפגישות והתורים",
+        "upcoming": "פגישות ותורים מתקרבות",
+        "past": "פגישות ותורים עבר"
       },
       "loading": "טוען את הפגישות שלך...",
       "emptyTitle": "לא נמצאו פגישות",
@@ -1212,6 +1250,7 @@
   },
   "admin": {
     "dashboard": {
+      "employeeAttendance": "נוכחות עובדים",
       "title": "ברוך שובך, {{name}}",
       "subtitle": "הנה מה שקורה בעסק שלך היום",
       "stats": {
@@ -1359,7 +1398,7 @@
       "notFound": "פרופיל הלקוח לא נמצא",
       "memberSince": "חבר מאז",
       "lastVisit": "ביקור אחרון",
-      "totalAppointments": "סך כל הפגישות",
+      "totalAppointments": "סך כל הפגישות והתורים",
       "totalInvoiced": "סך כל החשבוניות",
       "files": "קבצים",
       "notes": "הערות",
@@ -1817,7 +1856,10 @@
     "visitSummariesDesc": "הצג את אפשרות סיכומי ביקור בפרופיל הלקוח",
     "medicalImaging": "דימות רפואי",
     "medicalImagingDesc": "הפעלת מודול הדימות הרפואי במערכת.",
-    "medicalImagingPlanUnavailable": "דימות רפואי זמין במסלולי ניסיון ו-Enterprise פעילים בלבד."
+    "medicalImagingPlanUnavailable": "דימות רפואי זמין במסלולי ניסיון ו-Enterprise פעילים בלבד.",
+    "attendance": "ניהול נוכחות",
+    "attendanceDesc": "הפעלת ניהול נוכחות של אנשי צוות וטכנאים על ידי מנהלים.",
+    "attendancePlanUnavailable": "ניהול נוכחות זמין במסלולי ניסיון ו-Enterprise זכאים."
   },
   "services": {
     "title": "שירותים עסקיים",
@@ -1868,6 +1910,10 @@
     "loadingRequests": "טוען בדיקות לפענוח...",
     "loadErrorTitle": "לא הצלחנו לטעון את הבדיקות",
     "loadError": "לא ניתן לטעון כרגע את הבדיקות לפענוח.",
+    "forbiddenTitle": "הגישה לפורטל הפענוח אינה זמינה",
+    "forbiddenDescription": "אין לחשבון שלך הרשאה לגשת לבקשות הפענוח האלה. יש לפנות למנהל המערכת.",
+    "featureUnavailableTitle": "דימות רפואי אינו זמין",
+    "featureUnavailableDescription": "דימות רפואי אינו מופעל עבור החשבון הזה. יש לפנות למנהל המערכת.",
     "emptyTitle": "אין כרגע בדיקות הממתינות לפענוח",
     "emptyDescription": "בדיקות שיוקצו אליך על ידי המרפאה יופיעו כאן.",
     "tryAgain": "נסה שוב",

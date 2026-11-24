@@ -1,11 +1,12 @@
 {
   "workSummary": {
-    "attendanceLoadError": "تعذر تحميل حالة الحضور. حدّث الصفحة وحاول مرة أخرى.",
+    "attendanceLoadError": "تعذر تحميل بيانات الحضور. حدّث الصفحة وحاول مرة أخرى.",
     "clockOutConflict": "لم يتم العثور على جلسة حضور مفتوحة. حدّث الصفحة وحاول مرة أخرى.",
     "clockInConflict": "لقد سجلت الحضور بالفعل. حدّث الصفحة لعرض الجلسة الحالية.",
     "attendanceSaveError": "تعذر تحديث الحضور. حاول مرة أخرى.",
     "hoursShort": "س",
     "minutesShort": "د",
+    "durationHoursMinutes": "{{hours}} س {{minutes}} د",
     "myAttendance": "حضوري",
     "loading": "جارٍ تحميل ملخص العمل...",
     "saving": "جارٍ الحفظ...",
@@ -14,7 +15,7 @@
     "clockOut": "تسجيل الانصراف",
     "clockIn": "تسجيل الحضور",
     "title": "ملخص العمل",
-    "subtitle": "راجع ساعات الطاقم وأعمال المفسّرين الطبيين وفنيي التصوير وحالة الحضور الحالية.",
+    "subtitle": "راجع حضور الموظفين وساعاتهم، إلى جانب رواتب المفسرين والفنيين.",
     "open": "ملخص العمل",
     "back": "العودة إلى إدارة الطاقم",
     "period": "فترة الملخص",
@@ -28,6 +29,7 @@
     "invalidDateRange": "اختر نطاقًا زمنيًا صالحًا.",
     "overviewLoadError": "تعذر تحميل ملخص العمل. حاول مرة أخرى.",
     "detailsLoadError": "تعذر تحميل تفاصيل عضو الطاقم.",
+    "attendanceUnavailable": "الحضور غير مفعّل لهذه المؤسسة.",
     "members": "أعضاء الطاقم",
     "totalWorked": "وقت العمل المكتمل",
     "workingDays": "أيام العمل",
@@ -81,7 +83,31 @@
     "rateAmount": "المبلغ لكل تفسير",
     "tenantCurrency": "تُحسب الأسعار بعملة المؤسسة.",
     "saveRate": "حفظ السعر",
-    "removeRate": "إلغاء السعر"
+    "removeRate": "إلغاء السعر",
+    "attendanceDashboard": "لوحة الحضور",
+    "employeeAttendance": "حضور الموظفين",
+    "workingNow": "يعملون الآن",
+    "staffAttendance": "حضور الموظفين",
+    "technicianAttendance": "حضور الفنيين",
+    "noAttendanceMembers": "لم يتم العثور على أعضاء الفريق.",
+    "workingSince": "يعمل منذ",
+    "notWorking": "لا يعمل",
+    "todayCompleted": "المكتمل اليوم",
+    "startWork": "بدء العمل",
+    "endWork": "إنهاء العمل",
+    "paymentMethod": "طريقة الدفع",
+    "perExam": "لكل فحص",
+    "hourly": "بالساعة",
+    "hourlyRate": "الأجر بالساعة",
+    "staffHourlyPayroll": "الأجر بالساعة للموظفين",
+    "savePayrollSettings": "حفظ إعدادات الأجر",
+    "staffPayrollSettingsSaved": "تم حفظ الأجر بالساعة للعمل المستقبلي.",
+    "staffPayrollSettingsError": "تعذر تحديث الأجر بالساعة للموظف.",
+    "completedWorkMinutes": "دقائق العمل المكتملة",
+    "savePaymentMethod": "حفظ إعدادات الدفع",
+    "payrollSettingsError": "تعذر تحديث إعدادات دفع الفني.",
+    "payrollSettingsSaved": "تم حفظ إعدادات دفع الفني.",
+    "invalidHourlyRate": "أدخل أجرًا بالساعة صالحًا وغير سالب."
   },
   "pm": {
     "workspaceTitle": "مساحة عمل العميل",
@@ -640,6 +666,7 @@
     "viewImage": "عرض الصورة",
     "viewImages": "عرض الصور",
     "downloadStudy": "تنزيل الفحص",
+    "downloadStudyAsImage": "تنزيل الفحص كصور",
     "studyDownloadPreparing": "جارٍ تجهيز التنزيل...",
     "studyDownloadUnavailable": "الفحص الكامل غير متاح للتنزيل حاليًا.",
     "studyDownloadFailed": "تعذر تنزيل الفحص. يُرجى المحاولة مرة أخرى.",
@@ -710,7 +737,18 @@
     "modalitySc": "Secondary Capture (SC)",
     "modalityOt": "أخرى (OT)",
     "modalityIo": "صور الأسنان (IO)",
-    "modalityEcg": "ECG"
+    "modalityEcg": "ECG",
+    "deliveryStatus": {
+      "title": "حالة الإرسال إلى العميل",
+      "description": "تتبع يدوي فقط؛ لا يتم إرسال أي رسالة تلقائيًا.",
+      "sentToClient": "تم الإرسال إلى العميل",
+      "notSent": "لم يتم تحديده كمرسل",
+      "markSent": "تحديد كمرسل إلى العميل",
+      "markNotSent": "إلغاء تحديد الإرسال",
+      "saving": "جارٍ الحفظ...",
+      "saved": "تم تحديث حالة الإرسال.",
+      "error": "تعذر تحديث حالة الإرسال. حاول مرة أخرى."
+    }
   },
   "billing": {
     "activePlan": "خطة {{plan}} مفعّلة",
@@ -1218,6 +1256,7 @@
   },
   "admin": {
     "dashboard": {
+      "employeeAttendance": "حضور الموظفين",
       "title": "مرحباً بعودتك، {{name}}",
       "subtitle": "إليك ما يحدث في عملك اليوم",
       "stats": {
@@ -1820,7 +1859,10 @@
     "drugsDesc": "تفعيل قاعدة بيانات الأدوية والميزات المرتبطة بها",
     "medicalImaging": "التصوير الطبي",
     "medicalImagingDesc": "تفعيل وحدة التصوير الطبي.",
-    "medicalImagingPlanUnavailable": "التصوير الطبي متاح فقط في الخطط التجريبية وخطة Enterprise النشطة."
+    "medicalImagingPlanUnavailable": "التصوير الطبي متاح فقط في الخطط التجريبية وخطة Enterprise النشطة.",
+    "attendance": "إدارة الحضور",
+    "attendanceDesc": "تفعيل إدارة حضور الموظفين والفنيين بواسطة المدير.",
+    "attendancePlanUnavailable": "إدارة الحضور متاحة في الخطط التجريبية وخطة Enterprise المؤهلة."
   },
   "services": {
     "title": "الخدمات التجارية",
@@ -1871,6 +1913,10 @@
     "loadingRequests": "جارٍ تحميل الفحوصات...",
     "loadErrorTitle": "تعذر تحميل الفحوصات",
     "loadError": "تعذر تحميل الفحوصات المخصصة حالياً.",
+    "forbiddenTitle": "الوصول إلى بوابة التفسير غير متاح",
+    "forbiddenDescription": "حسابك غير مخول للوصول إلى طلبات التفسير هذه. يرجى التواصل مع المسؤول.",
+    "featureUnavailableTitle": "التصوير الطبي غير متاح",
+    "featureUnavailableDescription": "التصوير الطبي غير مفعّل لهذا الحساب. يرجى التواصل مع المسؤول.",
     "emptyTitle": "لا توجد فحوصات بانتظار التفسير حالياً",
     "emptyDescription": "ستظهر هنا الفحوصات التي تخصصها العيادة لك.",
     "tryAgain": "حاول مرة أخرى",
@@ -2158,7 +2204,7 @@
     "openMenu": "فتح القائمة",
     "closeMenu": "إغلاق القائمة"
   },
-    "business": {
+  "business": {
     "accounting": {
       "title": "הנהלת חשבונות",
       "description": "הפקת מסמכים חשבונאיים רשמיים דרך ריווחית",

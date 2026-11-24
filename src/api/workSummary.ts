@@ -1,12 +1,5 @@
 import { delNoContent, get, post, put } from './apiClient'
 
-export interface CurrentAttendanceStatus {
-  isClockedIn: boolean
-  openSessionId: string | null
-  clockInAt: string | null
-  elapsedMinutes: number | null
-}
-
 export interface StaffWorkSession {
   id: string
   userId: string
@@ -17,6 +10,27 @@ export interface StaffWorkSession {
   lastCorrectedByUserId: string | null
   lastCorrectedAt: string | null
   correctionReason: string | null
+}
+
+export interface AttendanceRosterMember {
+  userId: string
+  fullName: string
+  role: 'Staff' | 'Technician'
+  roleLabel?: string | null
+  isWorking: boolean
+  workingSince: string | null
+  openSessionId: string | null
+  todayCompletedMinutes: number
+}
+
+export type TechnicianPaymentMethod = 'PerExam' | 'Hourly'
+
+export interface TechnicianPayrollSettings {
+  technicianUserId: string
+  paymentMethod: TechnicianPaymentMethod
+  hourlyRate: number | null
+  currency: string
+  effectiveAt: string | null
 }
 
 export interface StaffHoursSummary {
@@ -33,6 +47,16 @@ export interface StaffHoursSummary {
   completedSessions: number
   workingDays: number
   totalWorkedMinutes: number
+  hourlyRate: number | null
+  hourlyRateCurrency: string | null
+  payableByCurrency: Array<{ currency: string; amount: number }>
+}
+
+export interface StaffPayrollSettings {
+  staffUserId: string
+  hourlyRate: number | null
+  currency: string
+  effectiveAt: string | null
 }
 
 export interface InterpreterRate {
@@ -86,6 +110,10 @@ export interface TechnicianWorkSummary {
   technicianUserId: string
   fromUtc: string
   toUtc: string
+  paymentMethod: TechnicianPaymentMethod
+  hourlyRate: number | null
+  hourlyRateCurrency: string | null
+  completedWorkMinutes: number
   items: Array<{
     id: string
     imagingOrderId: string
@@ -108,6 +136,7 @@ export interface WorkSummaryOverviewMember {
   userId: string
   fullName: string
   role: 'Staff' | 'Interpreter' | 'Technician'
+  roleLabel?: string | null
   workingDays: number | null
   completedSessions: number | null
   totalWorkedMinutes: number | null
@@ -122,6 +151,9 @@ export interface WorkSummaryOverviewMember {
   totalExaminations: number | null
   examinationsWithRate: number | null
   examinationsWithoutRate: number | null
+  paymentMethod: TechnicianPaymentMethod | null
+  hourlyRate: number | null
+  hourlyRateCurrency: string | null
 }
 
 export interface WorkSummaryOverview {
@@ -141,15 +173,6 @@ export interface WorkSummaryOverview {
 const rangeQuery = (fromUtc: string, toUtc: string) =>
   new URLSearchParams({ fromUtc, toUtc }).toString()
 
-export const getCurrentAttendance = () =>
-  get<CurrentAttendanceStatus>('/api/work-summary/attendance/current')
-
-export const clockIn = () =>
-  post<StaffWorkSession>('/api/work-summary/attendance/clock-in')
-
-export const clockOut = () =>
-  post<StaffWorkSession>('/api/work-summary/attendance/clock-out')
-
 export const getWorkSummaryOverview = (fromUtc: string, toUtc: string) =>
   get<WorkSummaryOverview>(`/api/work-summary/overview?${rangeQuery(fromUtc, toUtc)}`)
 
@@ -158,7 +181,18 @@ export const getStaffHours = (userId: string, fromUtc: string, toUtc: string) =>
     `/api/work-summary/staff/${encodeURIComponent(userId)}/hours?${rangeQuery(fromUtc, toUtc)}`,
   )
 
-export const correctStaffSession = (
+export const getStaffPayrollSettings = (userId: string) =>
+  get<StaffPayrollSettings>(
+    `/api/work-summary/staff/${encodeURIComponent(userId)}/payroll-settings`,
+  )
+
+export const updateStaffPayrollSettings = (userId: string, hourlyRate: number | null) =>
+  put<StaffPayrollSettings>(
+    `/api/work-summary/staff/${encodeURIComponent(userId)}/payroll-settings`,
+    { hourlyRate },
+  )
+
+export const correctUserSession = (
   userId: string,
   sessionId: string,
   clockInAt: string,
@@ -166,9 +200,31 @@ export const correctStaffSession = (
   reason: string,
 ) =>
   put<StaffWorkSession>(
-    `/api/work-summary/staff/${encodeURIComponent(userId)}/sessions/${encodeURIComponent(sessionId)}`,
+    `/api/work-summary/users/${encodeURIComponent(userId)}/sessions/${encodeURIComponent(sessionId)}`,
     { clockInAt, clockOutAt, reason },
   )
+
+export const getStaffAttendanceRoster = (fromUtc: string, toUtc: string) =>
+  get<AttendanceRosterMember[]>(
+    `/api/work-summary/attendance/staff?${rangeQuery(fromUtc, toUtc)}`,
+  )
+
+export const getTechnicianAttendanceRoster = (fromUtc: string, toUtc: string) =>
+  get<AttendanceRosterMember[]>(
+    `/api/work-summary/attendance/technicians?${rangeQuery(fromUtc, toUtc)}`,
+  )
+
+export const startStaffAttendance = (userId: string) =>
+  post<StaffWorkSession>(`/api/work-summary/attendance/staff/${encodeURIComponent(userId)}/start`)
+
+export const endStaffAttendance = (userId: string) =>
+  post<StaffWorkSession>(`/api/work-summary/attendance/staff/${encodeURIComponent(userId)}/end`)
+
+export const startTechnicianAttendance = (userId: string) =>
+  post<StaffWorkSession>(`/api/work-summary/technicians/${encodeURIComponent(userId)}/attendance/start`)
+
+export const endTechnicianAttendance = (userId: string) =>
+  post<StaffWorkSession>(`/api/work-summary/technicians/${encodeURIComponent(userId)}/attendance/end`)
 
 export const getInterpreterRates = () =>
   get<InterpreterRate[]>('/api/work-summary/interpreter-rates')
@@ -202,4 +258,19 @@ export const deactivateTechnicianRate = (rateId: string) =>
 export const getTechnicianWork = (userId: string, fromUtc: string, toUtc: string) =>
   get<TechnicianWorkSummary>(
     `/api/work-summary/technicians/${encodeURIComponent(userId)}/work?${rangeQuery(fromUtc, toUtc)}`,
+  )
+
+export const getTechnicianPayrollSettings = (userId: string) =>
+  get<TechnicianPayrollSettings>(
+    `/api/work-summary/technicians/${encodeURIComponent(userId)}/payroll-settings`,
+  )
+
+export const updateTechnicianPayrollSettings = (
+  userId: string,
+  paymentMethod: TechnicianPaymentMethod,
+  hourlyRate: number | null,
+) =>
+  put<TechnicianPayrollSettings>(
+    `/api/work-summary/technicians/${encodeURIComponent(userId)}/payroll-settings`,
+    { paymentMethod, hourlyRate },
   )

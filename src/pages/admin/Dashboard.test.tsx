@@ -6,6 +6,7 @@ import '@testing-library/jest-dom/vitest'
 const mocks = vi.hoisted(() => ({
   useTenant: vi.fn(),
   useAuth: vi.fn(),
+  useFeatures: vi.fn(),
   useNavigate: vi.fn(),
   getAdminStats: vi.fn(),
   getRecentActivity: vi.fn(),
@@ -13,6 +14,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/hooks/useTenant', () => ({ useTenant: mocks.useTenant }))
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: mocks.useAuth }))
+vi.mock('@/contexts/FeatureContext', () => ({ useFeatures: mocks.useFeatures }))
 vi.mock('@/api', () => ({
   dashboardService: {
     getAdminStats: mocks.getAdminStats,
@@ -24,17 +26,6 @@ vi.mock('react-router-dom', async (importOriginal) => ({
   useNavigate: mocks.useNavigate,
 }))
 vi.mock('@/components/BillingBanner', () => ({ default: () => null }))
-vi.mock('@/api/workSummary', () => ({
-  getCurrentAttendance: vi.fn().mockResolvedValue({
-    isClockedIn: false,
-    openSessionId: null,
-    clockInAt: null,
-    elapsedMinutes: null,
-  }),
-  clockIn: vi.fn(),
-  clockOut: vi.fn(),
-}))
-
 import i18n from '@/i18n'
 import AdminDashboard from './Dashboard'
 import StaffDashboard from '../staff/Dashboard'
@@ -95,10 +86,12 @@ function makeActivities() {
 }
 
 describe('Admin Dashboard activity localization', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.clearAllMocks()
+    await i18n.changeLanguage('en')
     mocks.useTenant.mockReturnValue({ loading: false })
     mocks.useAuth.mockReturnValue({ user: { name: 'Dashboard tester' } })
+    mocks.useFeatures.mockReturnValue({ features: { attendanceEnabled: true, medicalImagingEnabled: false } })
     mocks.useNavigate.mockReturnValue(vi.fn())
     mocks.getAdminStats.mockResolvedValue({
       totalClients: { count: 4 },
@@ -111,6 +104,38 @@ describe('Admin Dashboard activity localization', () => {
   })
 
   afterEach(cleanup)
+
+  it('shows the attendance shortcut only when effective Attendance is enabled and navigates internally', async () => {
+    const navigate = vi.fn()
+    mocks.useNavigate.mockReturnValue(navigate)
+    render(<AdminDashboard />)
+
+    const attendanceShortcut = await screen.findByRole('button', { name: 'Employee Attendance' })
+    attendanceShortcut.click()
+    expect(navigate).toHaveBeenCalledWith('/admin/work-summary')
+
+    cleanup()
+    mocks.useFeatures.mockReturnValue({ features: { attendanceEnabled: false, medicalImagingEnabled: true } })
+    render(<AdminDashboard />)
+    expect(await screen.findByText('No upcoming appointments')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Employee Attendance' })).not.toBeInTheDocument()
+  })
+
+  it('localizes the attendance shortcut and preserves page direction', async () => {
+    const labels: Record<string, string> = {
+      en: 'Employee Attendance',
+      he: 'נוכחות עובדים',
+      ar: 'حضور الموظفين',
+    }
+
+    for (const language of ['en', 'he', 'ar']) {
+      cleanup()
+      await i18n.changeLanguage(language)
+      render(<AdminDashboard />)
+      const shortcut = await screen.findByRole('button', { name: labels[language] })
+      expect(shortcut.closest('[dir]')).toHaveAttribute('dir', language === 'en' ? 'ltr' : 'rtl')
+    }
+  })
 
   for (const language of ['en', 'he', 'ar']) {
     it(`localizes every current activity type and relative time in ${language.toUpperCase()}`, async () => {

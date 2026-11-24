@@ -3,14 +3,14 @@ import { useNavigate } from 'react-router-dom'
 import { Badge } from '@/components'
 import { useAuth } from '@/contexts/AuthContext'
 import { useTenant } from '@/contexts/TenantContext'
+import { useFeatures } from '@/contexts/FeatureContext'
 import { staffService } from '@/api/staff'
 import { departmentService, type Department } from '@/api/departmentService'
 import type { StaffMember, StaffPermission, VisibleMenuItem } from '@/api'
 import { useTranslation } from 'react-i18next'
-import AttendanceControl from '@/components/work-summary/AttendanceControl'
 import {
   Plus,
-  ClipboardList,
+  BarChart3,
   Search,
   Pencil,
   Ban,
@@ -32,8 +32,11 @@ export default function AdminStaff() {
   const isRTL = i18n.dir() === 'rtl'
   const { hasPermission, user } = useAuth()
   const { productType } = useTenant()
+  const { features } = useFeatures()
   const isBusiness = productType === 'business'
   const canManageStaff = hasPermission('manage_staff') && (!isBusiness || user?.role === 'admin')
+  const canAccessWorkSummary = canManageStaff &&
+    (features?.attendanceEnabled === true || features?.medicalImagingEnabled === true)
   const canViewBusinessTeam = isBusiness && user?.role === 'staff'
 
   const [staff, setStaff] = useState<StaffMember[]>([])
@@ -417,7 +420,6 @@ export default function AdminStaff() {
 
   return (
     <div className="space-y-6">
-      {canViewBusinessTeam && <AttendanceControl />}
       <div className="mb-8">
         <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <div className="flex-1">
@@ -425,15 +427,19 @@ export default function AdminStaff() {
             <p className="text-base text-slate-600 mt-2">{canViewBusinessTeam ? t('businessShell.team.readOnly') : t('admin.staff.subtitle')}</p>
           </div>
 
-          {canManageStaff && <div className="flex w-full flex-col gap-2 sm:flex-row md:w-auto">
-            <button
-              type="button"
-              onClick={() => navigate(isBusiness ? '/business/work-summary' : '/admin/work-summary')}
-              className="btn-secondary btn-md gap-2 w-full justify-center md:w-auto"
-            >
-              <ClipboardList className="w-4 h-4" />
-              {t('workSummary.open')}
-            </button>
+          {(canManageStaff || canViewBusinessTeam) && <div className="flex w-full flex-col gap-2 sm:flex-row md:w-auto">
+            {canAccessWorkSummary && (
+              <button
+                type="button"
+                dir={isRTL ? 'rtl' : 'ltr'}
+                onClick={() => navigate(isBusiness ? '/business/work-summary' : '/admin/work-summary')}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-sm font-semibold text-indigo-800 transition-colors hover:bg-indigo-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-700 md:w-auto"
+              >
+                <BarChart3 aria-hidden="true" data-testid="work-summary-icon" className="h-4 w-4" />
+                {t('workSummary.open')}
+              </button>
+            )}
+            {canManageStaff && (
             <button
               type="button"
               onClick={() => setShowModal(true)}
@@ -442,6 +448,7 @@ export default function AdminStaff() {
               <Plus className="w-4 h-4" />
               {t('admin.staff.addNew')}
             </button>
+            )}
           </div>}
         </div>
       </div>

@@ -24,6 +24,40 @@ export interface InterpreterRequestListItem {
   completedAt: string | null
 }
 
+type ForbiddenApiResponse = {
+  forbidden: true
+  error?: string
+  message?: string
+}
+
+function isForbiddenApiResponse(value: unknown): value is ForbiddenApiResponse {
+  return typeof value === 'object' &&
+    value !== null &&
+    'forbidden' in value &&
+    value.forbidden === true
+}
+
+function isInterpreterRequestListItem(value: unknown): value is InterpreterRequestListItem {
+  if (typeof value !== 'object' || value === null) return false
+
+  const item = value as Record<string, unknown>
+  return typeof item.id === 'string' &&
+    typeof item.imagingOrderId === 'string' &&
+    typeof item.imagingStudyId === 'string' &&
+    typeof item.accessionNumber === 'string' &&
+    typeof item.modality === 'string' &&
+    typeof item.clientId === 'string' &&
+    typeof item.clientDisplayName === 'string' &&
+    (item.status === 'Pending' || item.status === 'InProgress' || item.status === 'Completed') &&
+    typeof item.requestedAt === 'string' &&
+    (item.startedAt === null || typeof item.startedAt === 'string') &&
+    (item.completedAt === null || typeof item.completedAt === 'string')
+}
+
+function isInterpreterRequestList(value: unknown): value is InterpreterRequestListItem[] {
+  return Array.isArray(value) && value.every(isInterpreterRequestListItem)
+}
+
 export interface InterpreterReferralMetadata {
   id: string
   fileName: string
@@ -98,10 +132,28 @@ export interface SaveInterpretationReportTemplateRequest {
   content: string
 }
 
-export function getInterpretationRequests() {
-  return apiClient.get<InterpreterRequestListItem[]>(
+export async function getInterpretationRequests(): Promise<InterpreterRequestListItem[]> {
+  const response = await apiClient.get<unknown>(
     '/api/interpreter/interpretation-requests'
   )
+
+  if (isForbiddenApiResponse(response)) {
+    throw new apiClient.ApiError(
+      response.message || response.error || 'Interpreter access is unavailable.',
+      403,
+      response,
+    )
+  }
+
+  if (!isInterpreterRequestList(response)) {
+    throw new apiClient.ApiError(
+      'The interpreter request list response was invalid.',
+      502,
+      response,
+    )
+  }
+
+  return response
 }
 
 export function getInterpretationCase(requestId: string) {

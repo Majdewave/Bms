@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useTenant } from '@/hooks/useTenant'
 import { toast } from 'react-toastify';
 import { useAuth } from '@/contexts/AuthContext'
+import { useFeatures } from '@/contexts/FeatureContext'
 import { dashboardService } from '@/api'
 import { useNavigate } from 'react-router-dom'
 import { Container, PageHeader, Card, CardHeader, CardContent } from '@/components'
@@ -23,6 +24,7 @@ export default function AdminDashboard() {
   const navigate = useNavigate()
   const { loading: tenantLoading } = useTenant();
   const { user } = useAuth()
+  const { features } = useFeatures()
   const { t, i18n } = useTranslation()
   const dir = i18n.dir()
   const locale = i18n.language === 'he' ? 'he-IL' : i18n.language === 'ar' ? 'ar-EG' : 'en-US'
@@ -162,6 +164,16 @@ export default function AdminDashboard() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5">
+              {features?.attendanceEnabled === true && (
+                <button
+                  type="button"
+                  onClick={() => navigate('/admin/work-summary')}
+                  className="inline-flex h-10 min-w-[144px] items-center justify-center gap-2 rounded-lg border border-emerald-300 bg-emerald-50 px-3.5 text-sm font-semibold text-emerald-800 shadow-sm transition-colors hover:bg-emerald-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600"
+                >
+                  <Clock3 aria-hidden="true" className="h-4 w-4" />
+                  {t('admin.dashboard.employeeAttendance')}
+                </button>
+              )}
               <button
                 onClick={() => navigate('/admin/clients')}
                 className="inline-flex h-10 min-w-[144px] items-center justify-center rounded-lg border border-slate-300 bg-white px-3.5 text-sm font-semibold text-slate-700 shadow-sm transition-colors hover:bg-slate-50"

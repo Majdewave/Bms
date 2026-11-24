@@ -19,6 +19,7 @@ import {
   type InterpreterRequestListItem,
   type InterpretationRequestStatus,
 } from '@/api/interpreterPortal'
+import { ApiError } from '@/api/apiClient'
 import {
   filterInterpreterRequests,
   hasOtherInterpreterModalities,
@@ -72,6 +73,17 @@ function formatDate(value: string, language: string) {
   }).format(date)
 }
 
+type RequestsLoadError = 'forbidden' | 'featureUnavailable' | 'load'
+
+function isMedicalImagingUnavailable(error: unknown) {
+  return error instanceof ApiError &&
+    error.status === 403 &&
+    typeof error.response === 'object' &&
+    error.response !== null &&
+    'error' in error.response &&
+    error.response.error === 'medical_imaging_unavailable'
+}
+
 export default function InterpreterRequests() {
   const { user } = useAuth()
   const { t, i18n } = useTranslation()
@@ -79,7 +91,7 @@ export default function InterpreterRequests() {
 
   const [requests, setRequests] = useState<InterpreterRequestListItem[]>([])
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<RequestsLoadError | null>(null)
   const [search, setSearch] = useState('')
   const [modalityFilter, setModalityFilter] = useState<InterpreterModalityFilter>('all')
   const [dateFilter, setDateFilter] = useState<InterpreterDateFilter>('all')
@@ -92,10 +104,18 @@ export default function InterpreterRequests() {
       setError(null)
 
       const data = await getInterpretationRequests()
+      if (!Array.isArray(data)) {
+        throw new Error('Interpreter request list was not an array.')
+      }
       setRequests(data)
     } catch (err) {
       console.error('Failed to load interpreter requests', err)
-      setError(t('interpreter.loadError'))
+      setRequests([])
+      setError(
+        err instanceof ApiError && err.status === 403
+          ? isMedicalImagingUnavailable(err) ? 'featureUnavailable' : 'forbidden'
+          : 'load',
+      )
     } finally {
       setLoading(false)
     }
@@ -156,11 +176,19 @@ export default function InterpreterRequests() {
           </div>
 
           <h2 className="font-semibold text-slate-900">
-            {t('interpreter.loadErrorTitle')}
+            {t(error === 'featureUnavailable'
+              ? 'interpreter.featureUnavailableTitle'
+              : error === 'forbidden'
+                ? 'interpreter.forbiddenTitle'
+                : 'interpreter.loadErrorTitle')}
           </h2>
 
           <p className="mt-2 text-sm text-slate-500">
-            {error || t('interpreter.loadError')}
+            {t(error === 'featureUnavailable'
+              ? 'interpreter.featureUnavailableDescription'
+              : error === 'forbidden'
+                ? 'interpreter.forbiddenDescription'
+                : 'interpreter.loadError')}
           </p>
 
           <button
