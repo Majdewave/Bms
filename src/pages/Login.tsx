@@ -1,8 +1,9 @@
 ﻿import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { LogIn, Mail, Lock, AlertCircle, CheckCircle, Eye, EyeOff, Phone } from 'lucide-react'
+import { LogIn, Mail, Lock, AlertCircle, CheckCircle, Eye, EyeOff, Phone, Building2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '@/contexts/AuthContext'
+import type { MembershipSelectionRequired } from '@/api'
 import { ClientaWordmark } from '@/components/Logo'
 import { get } from "../api/apiClient";
 import { usePlatformConfig } from '@/hooks/usePlatformConfig'
@@ -25,7 +26,12 @@ interface FormData {
 
 export default function Login() {
   const navigate = useNavigate()
-  const { login: authLogin, user, loading: authLoading } = useAuth()
+  const {
+    login: authLogin,
+    completeMembershipLogin,
+    user,
+    loading: authLoading,
+  } = useAuth()
   const { t, i18n } = useTranslation()
   const { config } = usePlatformConfig()
   const [formData, setFormData] = useState<FormData>({
@@ -39,16 +45,17 @@ export default function Login() {
   const [showPassword, setShowPassword] = useState(false)
   const [touched, setTouched] = useState<Record<string, boolean>>({})
   const [successMessage, setSuccessMessage] = useState('')
+  const [membershipChallenge, setMembershipChallenge] = useState<MembershipSelectionRequired | null>(null)
 
   // A restored session entering /login follows the same tenant-product landing policy as fresh login.
   useEffect(() => {
-    if (authLoading || !user) return
+    if (authLoading || !user || membershipChallenge) return
     let active = true
     void fetchTenantProduct().then((productType) => {
       if (active) navigate(getProductRoleLandingPath(productType, user.role), { replace: true })
     })
     return () => { active = false }
-  }, [authLoading, user, navigate])
+  }, [authLoading, user, membershipChallenge, navigate])
 
   type MeResponse = {
   businessId: string;
@@ -176,54 +183,20 @@ export default function Login() {
     setLoading(true)
 
     try {
-      // Use AuthContext login (sets user in context)
-      type LoginResponse = {
-      token: string;
-      user: any;
-    };
-
-    await authLogin(formData.email, formData.password);
-    
-    const token = localStorage.getItem('token');
-
-if (token) {
-  const payload = JSON.parse(atob(token.split('.')[1]));
-
-  const tenantId =
-    payload["tenant_id"] || 
-    payload["tenantId"] ||
-    payload["businessId"] ||
-    payload["TenantId"];
-
-  if (tenantId) {
-    localStorage.setItem("tenantId", tenantId);
-  }
-}
-
-    
-if (!token) {
-  navigate('/login');
-  return;
-}
-
-const payload = JSON.parse(atob(token.split('.')[1]));
-
-const role =
-  payload["http://schemas.microsoft.com/ws/2008/06/identity/claims/role"]?.toLowerCase();
-
-const productType = await fetchTenantProduct()
-navigate(getProductRoleLandingPath(productType, role), { replace: true })
-    setSuccessMessage("Login successful");
-
-      // Handle remember me
+      const result = await authLogin(formData.email, formData.password)
       if (formData.rememberMe) {
         localStorage.setItem('rememberedEmail', formData.email)
       } else {
         localStorage.removeItem('rememberedEmail')
       }
 
-      // Show success message
-      setSuccessMessage(t('login.success'))
+      if (result) {
+        setMembershipChallenge(result)
+        setFormData((previous) => ({ ...previous, password: '' }))
+        return
+      }
+
+      await redirectAfterLogin()
     } catch (error) {
       const apiMessage =
         (error as any)?.response?.message ||
@@ -233,6 +206,49 @@ navigate(getProductRoleLandingPath(productType, role), { replace: true })
         ...prev,
         submit: apiMessage,
       }))
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const redirectAfterLogin = async () => {
+    const token = localStorage.getItem('token')
+    if (!token) {
+      throw new Error(t('login.invalidCredentials'))
+    }
+
+    const payload = JSON.parse(atob(token.split('.')[1]))
+    const tenantId =
+      payload['tenant_id'] ||
+      payload['tenantId'] ||
+      payload['businessId'] ||
+      payload['TenantId']
+
+    if (tenantId) {
+      localStorage.setItem('tenantId', tenantId)
+    }
+
+    const role =
+      payload['http://schemas.microsoft.com/ws/2008/06/identity/claims/role']?.toLowerCase()
+    const productType = await fetchTenantProduct()
+    navigate(getProductRoleLandingPath(productType, role), { replace: true })
+    setSuccessMessage(t('login.success'))
+  }
+
+  const handleMembershipSelection = async (membershipId: string) => {
+    if (!membershipChallenge) return
+    setLoading(true)
+    setErrors((previous) => ({ ...previous, submit: undefined }))
+    try {
+      await completeMembershipLogin(membershipChallenge.selectionToken, membershipId)
+      setMembershipChallenge(null)
+      await redirectAfterLogin()
+    } catch (error) {
+      const apiMessage =
+        (error as any)?.response?.message ||
+        (error as any)?.message ||
+        t('login.invalidCredentials')
+      setErrors((previous) => ({ ...previous, submit: apiMessage }))
     } finally {
       setLoading(false)
     }
@@ -405,27 +421,66 @@ navigate(getProductRoleLandingPath(productType, role), { replace: true })
           <div className="bg-white rounded-2xl shadow-xl border border-slate-200/50 p-8 backdrop-blur-sm">
             {/* Headline */}
             <div className="mb-6">
-              <h2 className="text-xl font-semibold text-slate-900 mb-1">{t('login.accessTitle')}</h2>
-              <p className="text-sm text-slate-600">{t('login.accessDescription')}</p>
+              <h2 className="text-xl font-semibold text-slate-900 mb-1">
+                {membershipChallenge ? t('login.chooseClinic') : t('login.accessTitle')}
+              </h2>
+              <p className="text-sm text-slate-600">
+                {membershipChallenge ? t('login.chooseClinicDescription') : t('login.accessDescription')}
+              </p>
             </div>
 
-            {/* Form */}
-            <form onSubmit={handleSubmit} noValidate>
-              {/* Success Message */}
-              {successMessage && (
+            {successMessage && (
               <div className="mb-6 p-4 bg-green-50 border border-green-200 rounded-lg flex items-start gap-3">
                 <CheckCircle className="w-5 h-5 text-green-600 flex-shrink-0 mt-0.5" />
                 <p className="text-sm font-semibold text-green-700">{successMessage}</p>
               </div>
             )}
 
-            {/* Submit Error */}
             {errors.submit && (
               <div className="mb-6 p-4 bg-red-50 border border-red-200 rounded-lg flex items-start gap-3">
                 <AlertCircle className="w-5 h-5 text-red-600 flex-shrink-0 mt-0.5" />
                 <p className="text-sm font-semibold text-red-700">{errors.submit}</p>
               </div>
             )}
+
+            {membershipChallenge ? (
+              <div dir={i18n.dir()} className="space-y-3" aria-label={t('login.chooseClinic')}>
+                {membershipChallenge.memberships.map((membership) => (
+                  <button
+                    key={membership.id}
+                    type="button"
+                    disabled={loading}
+                    onClick={() => void handleMembershipSelection(membership.id)}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-4 py-4 text-start shadow-sm transition hover:border-indigo-400 hover:bg-indigo-50 disabled:cursor-wait disabled:opacity-60"
+                  >
+                    <span className="flex items-center gap-3">
+                      <Building2 className="h-5 w-5 shrink-0 text-indigo-600" />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate font-semibold text-slate-900">
+                          {membership.tenantName}
+                        </span>
+                        <span className="mt-1 block text-sm text-slate-600">
+                          {membership.roleLabel?.trim() || membership.role}
+                        </span>
+                      </span>
+                      {loading && <span className="text-sm text-slate-500">{t('login.selectingClinic')}</span>}
+                    </span>
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMembershipChallenge(null)
+                    setErrors({})
+                  }}
+                  className="w-full py-2 text-sm font-semibold text-indigo-600 hover:text-indigo-700"
+                >
+                  {t('login.useDifferentAccount')}
+                </button>
+              </div>
+            ) : (
+            <form onSubmit={handleSubmit} noValidate>
+              {/* Form */}
 
             {/* Email Input */}
             <div className="mb-5">
@@ -589,6 +644,7 @@ navigate(getProductRoleLandingPath(productType, role), { replace: true })
               </div>
             </div>
           </form>
+            )}
           </div>
 
           {/* Register Link */}

@@ -289,7 +289,7 @@ export default function AdminStaff() {
     if (!confirm(t('admin.staff.confirmDelete'))) return
 
     try {
-      await staffService.deleteStaffMember(staffMember.id)
+      await staffService.deleteStaffMember(staffMember.userId)
       setStaff(staff.filter(s => s.id !== staffMember.id))
     } catch (error) {
       console.error('Failed to delete staff:', error)

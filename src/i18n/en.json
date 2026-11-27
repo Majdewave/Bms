@@ -1085,6 +1085,10 @@
     "contactUs": "Contact us",
     "noAccessYet": "Don't have access yet?",
     "contactBusiness": "Contact your business to get login credentials",
+    "chooseClinic": "Choose clinic",
+    "chooseClinicDescription": "Select the clinic you want to enter.",
+    "selectingClinic": "Signing in...",
+    "useDifferentAccount": "Use a different account",
     "businessTypeSection": {
       "title": "Tailored for Your Business Type",
       "subtitle": "Enable features based on your needs:",

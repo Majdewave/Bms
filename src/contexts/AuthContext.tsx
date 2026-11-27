@@ -1,5 +1,6 @@
 ﻿import { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef, ReactNode } from 'react'
 import { authService } from '@/api'
+import type { MembershipSelectionRequired } from '@/api'
 import { Permission } from '@/utils/permissions'
 
 export type UserRole = 'admin' | 'staff' | 'client' | 'interpreter'
@@ -20,7 +21,8 @@ interface AuthContextType {
   user: AuthUser | null
   loading: boolean
   getAccessToken: () => string
-  login: (email: string, password: string) => Promise<void>
+  login: (email: string, password: string) => Promise<MembershipSelectionRequired | null>
+  completeMembershipLogin: (selectionToken: string, membershipId: string) => Promise<void>
   logout: () => void
   refreshUser: () => Promise<void>
   isAuthenticated: boolean
@@ -44,7 +46,8 @@ export const useAuth = () => {
         user: null,
         loading: true,
         getAccessToken: () => '',
-        login: async () => {},
+        login: async () => null,
+        completeMembershipLogin: async () => {},
         logout: () => {},
         refreshUser: async () => {},
         isAuthenticated: false,
@@ -124,6 +127,18 @@ useEffect(() => {
 
   const login = useCallback(async (email: string, password: string) => {
     const response = await authService.login({ email, password })
+    if ('selectionRequired' in response && response.selectionRequired) {
+      return response
+    }
+
+    localStorage.setItem('token', response.token)
+    setAccessToken(response.token)
+    setUser(normalizeUser(response.user))
+    return null
+  }, [])
+
+  const completeMembershipLogin = useCallback(async (selectionToken: string, membershipId: string) => {
+    const response = await authService.selectMembership(selectionToken, membershipId)
     localStorage.setItem('token', response.token)
     setAccessToken(response.token)
     setUser(normalizeUser(response.user))
@@ -131,6 +146,7 @@ useEffect(() => {
 
   const logout = useCallback(() => {
     localStorage.removeItem('token')
+    localStorage.removeItem('tenantId')
     localStorage.removeItem('rememberedEmail')
     setAccessToken('')
     setUser(null)
@@ -154,6 +170,7 @@ useEffect(() => {
       loading,
       getAccessToken,
       login,
+      completeMembershipLogin,
       logout,
       refreshUser,
       isAuthenticated: !!user,
@@ -163,7 +180,7 @@ useEffect(() => {
       isStaff: user?.role === 'staff',
       isClient: user?.role === 'client',
     }),
-    [user, loading, getAccessToken, login, logout, refreshUser, hasRole, checkPermission]
+    [user, loading, getAccessToken, login, completeMembershipLogin, logout, refreshUser, hasRole, checkPermission]
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

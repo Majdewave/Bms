@@ -31,7 +31,14 @@ export const whatsappService = whatsappApi
 export const imagingService = imagingApi
 
 // Export types
-export type { LoginRequest, LoginResponse, AuthUser } from './auth'
+export type {
+  LoginRequest,
+  LoginResponse,
+  LoginResult,
+  MembershipSelectionOption,
+  MembershipSelectionRequired,
+  AuthUser,
+} from './auth'
 export type { DashboardData, AdminDashboardStats, RecentActivity } from './dashboard'
 export type { Appointment, AppointmentClient } from './appointments'
 export type {

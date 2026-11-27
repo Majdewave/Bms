@@ -1108,6 +1108,10 @@
     "contactUs": "اتصل بنا",
     "noAccessYet": "ليس لديك وصول بعد؟",
     "contactBusiness": "اتصل بعملك للحصول على تفاصيل تسجيل الدخول",
+    "chooseClinic": "اختر العيادة",
+    "chooseClinicDescription": "اختر العيادة التي تريد الدخول إليها.",
+    "selectingClinic": "جارٍ تسجيل الدخول...",
+    "useDifferentAccount": "استخدم حسابًا آخر",
     "businessTypeSection": {
       "title": "ملاءمة حسب نوع العمل",
       "subtitle": "تفعيل الميزات حسب احتياجاتك:",

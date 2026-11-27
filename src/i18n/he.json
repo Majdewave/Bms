@@ -1102,6 +1102,10 @@
     "contactUs": "צור קשר",
     "noAccessYet": "עדיין אין לך גישה?",
     "contactBusiness": "צור קשר עם העסק שלך כדי לקבל פרטי התחברות",
+    "chooseClinic": "בחר מרפאה",
+    "chooseClinicDescription": "בחר את המרפאה שאליה ברצונך להיכנס.",
+    "selectingClinic": "מתחבר...",
+    "useDifferentAccount": "השתמש בחשבון אחר",
     "businessTypeSection": {
       "title": "התאמה לפי סוג העסק",
       "subtitle": "הפעלת תכונות בהתאם לצרכים שלך:",

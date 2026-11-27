@@ -93,8 +93,8 @@ export const staffService = {
     return put<StaffMember>(`/api/staff/${staffMember.id}`, payload)
   },
 
-  async deleteStaffMember(id: string): Promise<void> {
-    return del<void>(`/api/staff/${id}`)
+  async deleteStaffMember(userId: string): Promise<void> {
+    return del<void>(`/api/staff/${userId}`)
   },
 
   async sendLoginLink(id: string): Promise<void> {
