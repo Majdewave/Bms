@@ -21,11 +21,13 @@ export interface Features {
 
 interface FeatureContextType {
   features: Features | null
+  loading: boolean
   reload: () => void
 }
 
 const FeatureContext = createContext<FeatureContextType>({
   features: null,
+  loading: true,
   reload: () => {},
 })
 
@@ -51,53 +53,82 @@ const areFeaturesEqual = (a: Features | null, b: Features) => {
 }
 
 export function FeatureProvider({ children }: { children: ReactNode }) {
-  const { user, loading } = useAuth()
-  const [features, setFeatures] = useState<Features | null>(null)
-  const loadedForUserIdRef = useRef<string | null>(null)
+  const { user, loading: authLoading } = useAuth()
+  const tenantIdentity = user
+    ? `${user.id}:${user.businessId ?? localStorage.getItem('tenantId') ?? ''}`
+    : null
+  const [featureState, setFeatureState] = useState<{ tenantIdentity: string; features: Features } | null>(null)
+  const [failedTenantIdentity, setFailedTenantIdentity] = useState<string | null>(null)
+  const [isFetching, setIsFetching] = useState(false)
+  const loadedTenantIdentityRef = useRef<string | null>(null)
+  const currentTenantIdentityRef = useRef(tenantIdentity)
+  const requestIdRef = useRef(0)
+  currentTenantIdentityRef.current = tenantIdentity
 
   const load = useCallback(
     async (force = false) => {
-      if (loading || !user) return
+      if (authLoading || !user || !tenantIdentity) return
 
-      if (!force && loadedForUserIdRef.current === user.id) {
+      if (!force && loadedTenantIdentityRef.current === tenantIdentity) {
         return
       }
+
+      const requestId = ++requestIdRef.current
+      setIsFetching(true)
+      setFailedTenantIdentity(null)
 
       try {
         const response = await apiClient.get<Omit<Features, 'attendanceEnabled'> & { attendanceEnabled?: boolean }>('/api/features/commercial-capabilities')
         const data: Features = { ...response, attendanceEnabled: response.attendanceEnabled ?? false }
 
-        setFeatures((prev) => (areFeaturesEqual(prev, data) ? prev : data))
-
-        loadedForUserIdRef.current = user.id
+        if (requestId !== requestIdRef.current || currentTenantIdentityRef.current !== tenantIdentity) return
+        setFeatureState((prev) => (
+          prev?.tenantIdentity === tenantIdentity && areFeaturesEqual(prev.features, data)
+            ? prev
+            : { tenantIdentity, features: data }
+        ))
+        loadedTenantIdentityRef.current = tenantIdentity
       } catch (error) {
+        if (requestId !== requestIdRef.current || currentTenantIdentityRef.current !== tenantIdentity) return
         console.error('FEATURES LOAD ERROR:', error)
-
-        setFeatures(null)
+        setFeatureState(null)
+        setFailedTenantIdentity(tenantIdentity)
+      } finally {
+        if (requestId === requestIdRef.current && currentTenantIdentityRef.current === tenantIdentity) {
+          setIsFetching(false)
+        }
       }
     },
-    [loading, user]
+    [authLoading, user, tenantIdentity]
   )
 
   useEffect(() => {
-    if (loading) return
+    if (authLoading) return
 
     if (!user) {
-      loadedForUserIdRef.current = null
-      setFeatures(null)
+      requestIdRef.current += 1
+      loadedTenantIdentityRef.current = null
+      setFeatureState(null)
+      setFailedTenantIdentity(null)
+      setIsFetching(false)
       return
     }
 
     void load()
-  }, [loading, user, load])
+  }, [authLoading, user, tenantIdentity, load])
 
   const reload = useCallback(() => {
     void load(true)
   }, [load])
 
+  const features = featureState?.tenantIdentity === tenantIdentity ? featureState.features : null
+  const isLoading = authLoading ||
+    isFetching ||
+    (!!tenantIdentity && !features && failedTenantIdentity !== tenantIdentity)
+
   const value = useMemo(
-    () => ({ features, reload }),
-    [features, reload]
+    () => ({ features, loading: isLoading, reload }),
+    [features, isLoading, reload]
   )
 
   return (

@@ -50,6 +50,7 @@ import AdminWhatsApp from '@/pages/admin/WhatsApp'
 import AdminStaff from '@/pages/admin/Staff'
 import WorkSummaryPage from '@/pages/admin/WorkSummary'
 import AdminFeatures from '@/pages/admin/Features'
+import InterpretationOverviewPage from '@/pages/admin/InterpretationOverview'
 
 /* ================= STAFF PAGES ================= */
 
@@ -341,6 +342,19 @@ export const router = createBrowserRouter([
         element: (
           <PermissionBasedRoute requiredPermission="manage_appointments">
             <AdminAppointments />
+          </PermissionBasedRoute>
+        ),
+      },
+
+      {
+        path: 'imaging/interpretation-overview',
+        element: (
+          <PermissionBasedRoute requiredPermission="manage_appointments">
+            <PermissionBasedRoute requiredPermission="view_clients">
+              <FeatureBasedRoute feature="medicalImagingEnabled">
+                <InterpretationOverviewPage />
+              </FeatureBasedRoute>
+            </PermissionBasedRoute>
           </PermissionBasedRoute>
         ),
       },

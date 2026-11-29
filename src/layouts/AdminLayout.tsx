@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import {
   BarChart3,
   Calendar,
+  ClipboardList,
   ChevronRight,
   FileText,
   LayoutDashboard,
@@ -44,6 +45,7 @@ interface MenuItem {
   path: string
   roles: UserRole[]
   permission?: Permission
+  permissions?: Permission[]
   feature?: keyof Features
 }
 
@@ -52,6 +54,7 @@ const allMenuItems: MenuItem[] = [
   { icon: LayoutDashboard, label: 'Dashboard', path: '/admin/dashboard', roles: ['admin'] },
   { icon: Users, label: 'All Clients', path: '/admin/clients', roles: ['admin'] },
   { icon: Calendar, label: 'All Appointments', path: '/admin/appointments', roles: ['admin'] },
+  { icon: ClipboardList, label: 'Interpretation Overview', path: '/admin/imaging/interpretation-overview', roles: ['admin'], permissions: ['manage_appointments', 'view_clients'], feature: 'medicalImagingEnabled' },
   { icon: FileText, label: 'All Invoices', path: '/admin/invoices', roles: ['admin'], feature: 'invoicesEnabled' },
   { icon: FileText, label: 'Quotes', path: '/admin/quotes', roles: ['admin'], permission: 'manage_quotes', feature: 'quotesEnabled' },
   { icon: BarChart3, label: 'Reports', path: '/admin/reports', roles: ['admin'], feature: 'reportsEnabled' },
@@ -95,6 +98,7 @@ export default function AdminLayout() {
         if (!item.roles.includes('admin')) return false
         if (item.feature && !features?.[item.feature]) return false
         if (item.permission && !hasPermission(item.permission)) return false
+        if (item.permissions && !item.permissions.every(hasPermission)) return false
         if ((item.path === '/admin/quotes' || item.path === '/staff/quotes') && !departmentFeatures?.quotesEnabled) return false
         if (item.path === '/admin/settings/whatsapp' && !departmentFeatures?.whatsAppEnabled) return false
         if (item.path === '/admin/drugs' && !departmentFeatures?.drugsEnabled) return false
@@ -105,6 +109,7 @@ export default function AdminLayout() {
     return allMenuItems.filter((item) => {
       if (item.roles.includes('staff') && user.role === 'staff') {
         if (item.feature && !features?.[item.feature]) return false
+        if (item.permissions && !item.permissions.every(hasPermission)) return false
         if ((item.path === '/admin/quotes' || item.path === '/staff/quotes') && !departmentFeatures?.quotesEnabled) return false
         if (item.path === '/admin/drugs' && !departmentFeatures?.drugsEnabled) return false
         if (!item.permission) return true
@@ -127,6 +132,8 @@ export default function AdminLayout() {
         return t('nav.allClients')
       case 'All Appointments':
         return t('nav.allAppointments')
+      case 'Interpretation Overview':
+        return t('nav.interpretationOverview')
       case 'All Invoices':
         return t('nav.allInvoices')
       case 'Reports':
@@ -217,6 +224,7 @@ export default function AdminLayout() {
           user.role === 'staff'
             ? t('nav.appointments')
             : t('nav.allAppointments'),
+        'interpretation-overview': t('nav.interpretationOverview'),
 
         settings: t('nav.settings'),
         whatsapp: 'WhatsApp',

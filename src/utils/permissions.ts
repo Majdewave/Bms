@@ -13,6 +13,7 @@ export type Permission =
   | 'manage_business_settings' // Business settings, system configuration
   | 'manage_whatsapp' // WhatsApp Business settings and status
   | 'manage_appointments' // All appointment management
+  | 'view_clients' // View client information
   | 'manage_invoices' // All invoice management
   | 'manage_quotes' // All quotes management
   | 'manage_projects' // PM projects/contacts management
