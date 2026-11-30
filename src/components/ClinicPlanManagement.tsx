@@ -3,14 +3,24 @@ import { PlanType } from '@/services/billingService'
 
 type ClinicPlan = {
   planType: PlanType
-  nameKey: 'basic' | 'pro' | 'enterprise'
+  nameKey: 'basic' | 'pro' | 'usImaging' | 'enterprise'
   price: string | null
 }
 
 const clinicPlans: ClinicPlan[] = [
   { planType: PlanType.Basic, nameKey: 'basic', price: '€86' },
   { planType: PlanType.Pro, nameKey: 'pro', price: null },
-  { planType: PlanType.Enterprise, nameKey: 'enterprise', price: '€315' },
+  { planType: PlanType.USImaging, nameKey: 'usImaging', price: '€262' },
+  { planType: PlanType.Enterprise, nameKey: 'enterprise', price: '€330' },
+]
+
+const enterpriseFeatures = [
+  'billing.clinicPlans.features.everythingPro',
+  'billing.clinicPlans.features.medicalImaging',
+  'billing.clinicPlans.features.dentalModule',
+  'billing.clinicPlans.features.advancedClinicCapabilities',
+  'billing.clinicPlans.features.prioritySupport',
+  'billing.clinicPlans.features.completeInterpretationWorkflow',
 ]
 
 const clinicPlanFeatures: Record<ClinicPlan['nameKey'], string[]> = {
@@ -27,13 +37,21 @@ const clinicPlanFeatures: Record<ClinicPlan['nameKey'], string[]> = {
     'billing.clinicPlans.features.advancedReports',
     'billing.clinicPlans.features.moreComingSoon',
   ],
-  enterprise: [
-    'billing.clinicPlans.features.everythingPro',
-    'billing.clinicPlans.features.medicalImaging',
-    'billing.clinicPlans.features.dentalModule',
-    'billing.clinicPlans.features.advancedClinicCapabilities',
-    'billing.clinicPlans.features.prioritySupport',
+  usImaging: [
+    ...enterpriseFeatures,
+    'billing.clinicPlans.features.ultrasoundInstallation',
   ],
+  enterprise: [
+    ...enterpriseFeatures,
+    'billing.clinicPlans.features.ultrasoundAndXrayInstallation',
+  ],
+}
+
+const clinicPlanRanks: Record<ClinicPlan['nameKey'], number> = {
+  basic: 0,
+  pro: 1,
+  usImaging: 2,
+  enterprise: 3,
 }
 
 type ClinicPlanManagementProps = {
@@ -45,13 +63,24 @@ type ClinicPlanManagementProps = {
   notice: string | null
   hasStripeCustomer: boolean
   portalError: string | null
-  onChangePlan: (planType: PlanType.Basic | PlanType.Enterprise) => void
+  onChangePlan: (planType: PlanType.Basic | PlanType.USImaging | PlanType.Enterprise) => void
   onManageBilling: () => void
 }
 
-function formatPlan(plan: string) {
-  const key = plan.toLowerCase()
-  return ['basic', 'pro', 'enterprise'].includes(key) ? key.toUpperCase() : plan.toUpperCase()
+function normalizePlanName(plan: string | null | undefined): ClinicPlan['nameKey'] | null {
+  const normalized = plan?.toLowerCase().replace(/[\s_-]/g, '')
+  switch (normalized) {
+    case 'basic':
+      return 'basic'
+    case 'pro':
+      return 'pro'
+    case 'usimaging':
+      return 'usImaging'
+    case 'enterprise':
+      return 'enterprise'
+    default:
+      return null
+  }
 }
 
 export default function ClinicPlanManagement({
@@ -68,8 +97,13 @@ export default function ClinicPlanManagement({
 }: ClinicPlanManagementProps) {
   const { t, i18n } = useTranslation()
   const isRtl = i18n.language.startsWith('he') || i18n.language.startsWith('ar')
-  const normalizedCurrentPlan = currentPlan.toLowerCase()
-  const normalizedScheduledPlan = scheduledPlan?.toLowerCase()
+  const currentPlanName = normalizePlanName(currentPlan)
+  const scheduledPlanName = normalizePlanName(scheduledPlan)
+  const formatPlan = (plan: string) => {
+    const planName = normalizePlanName(plan)
+    if (planName === 'usImaging') return t('billing.clinicPlans.usImaging')
+    return planName ? planName.toUpperCase() : plan.toUpperCase()
+  }
   const effectiveDate = scheduledPlanChangeAt ? new Date(scheduledPlanChangeAt) : null
   const validEffectiveDate = effectiveDate && !Number.isNaN(effectiveDate.getTime()) ? effectiveDate : null
 
@@ -116,9 +150,12 @@ export default function ClinicPlanManagement({
       <div className="grid items-stretch gap-5 md:grid-cols-3">
         {clinicPlans.map((plan) => {
           const isPro = plan.planType === PlanType.Pro
-          const planName = plan.nameKey
-          const isCurrent = normalizedCurrentPlan === planName
-          const isScheduled = normalizedScheduledPlan === planName
+          const isCurrent = currentPlanName === plan.nameKey
+          const isScheduled = scheduledPlanName === plan.nameKey
+          const isUpgrade =
+            currentPlanName !== null &&
+            currentPlanName !== 'pro' &&
+            clinicPlanRanks[plan.nameKey] > clinicPlanRanks[currentPlanName]
           const actionDisabled = isPro || isCurrent || isScheduled || isLoading
           const actionLabel = isPro
             ? t('billing.clinicPlans.comingSoon')
@@ -128,7 +165,9 @@ export default function ClinicPlanManagement({
                 ? t('billing.clinicPlans.scheduled')
                 : plan.planType === PlanType.Basic
                   ? t('billing.clinicPlans.switchToBasic')
-                  : t('billing.clinicPlans.changeToEnterprise')
+                  : plan.planType === PlanType.USImaging
+                    ? t('billing.clinicPlans.changeToUSImaging')
+                    : t('billing.clinicPlans.changeToEnterprise')
 
           return (
             <article
@@ -139,7 +178,9 @@ export default function ClinicPlanManagement({
                 {isPro ? t('billing.clinicPlans.comingSoon') : isCurrent ? t('billing.clinicPlans.currentPlan') : t('billing.clinicPlans.available')}
               </span>
 
-              <h2 className="mt-5 text-2xl font-bold text-slate-900">{plan.nameKey.toUpperCase()}</h2>
+              <h2 className="mt-5 text-2xl font-bold text-slate-900">
+                {plan.nameKey === 'usImaging' ? t('billing.clinicPlans.usImaging') : plan.nameKey.toUpperCase()}
+              </h2>
               <div className="mt-4 min-h-16">
                 {plan.price ? (
                   <>
@@ -160,14 +201,18 @@ export default function ClinicPlanManagement({
                 ))}
               </ul>
 
-              {normalizedCurrentPlan === 'basic' && plan.planType === PlanType.Enterprise && (
+              {isUpgrade && !isPro && (
                 <p className="mt-2 min-h-12 text-sm text-amber-800">{t('billing.clinicPlans.prorationWarning')}</p>
               )}
               <button
                 type="button"
                 disabled={actionDisabled}
                 onClick={() => {
-                  if (plan.planType === PlanType.Basic || plan.planType === PlanType.Enterprise) {
+                  if (
+                    plan.planType === PlanType.Basic ||
+                    plan.planType === PlanType.USImaging ||
+                    plan.planType === PlanType.Enterprise
+                  ) {
                     onChangePlan(plan.planType)
                   }
                 }}

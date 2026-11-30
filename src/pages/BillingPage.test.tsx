@@ -16,7 +16,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/hooks/useTenant', () => ({ useTenant: mocks.useTenant }))
 vi.mock('@/hooks/usePlatformConfig', () => ({ usePlatformConfig: mocks.usePlatformConfig }))
 vi.mock('@/services/billingService', () => ({
-  PlanType: { Trial: 0, Basic: 1, Pro: 2, Enterprise: 3 },
+  PlanType: { Trial: 0, Basic: 1, Pro: 2, Enterprise: 3, USImaging: 4 },
   changePlan: mocks.changePlan,
   createCheckoutSession: mocks.createCheckoutSession,
   createBillingPortal: mocks.createBillingPortal,
@@ -31,17 +31,17 @@ vi.mock('react-i18next', () => ({
         en: {
           clientAppointments: 'Client & Appointment Management', invoicesDocuments: 'Invoices & Documents', prescriptions: 'Prescriptions', staffManagement: 'Staff Management', reports: 'Reports',
           everythingBasic: 'Everything in BASIC', advancedClinicTools: 'Advanced Clinic Tools', advancedReports: 'Advanced Reports', moreComingSoon: 'More features coming soon',
-          everythingPro: 'Everything in PRO', medicalImaging: 'Medical Imaging / DICOM', dentalModule: 'Dental Module', advancedClinicCapabilities: 'Advanced Clinic Capabilities', prioritySupport: 'Priority Support',
+          everythingPro: 'Everything in PRO', medicalImaging: 'Medical Imaging / DICOM', dentalModule: 'Dental Module', advancedClinicCapabilities: 'Advanced Clinic Capabilities', prioritySupport: 'Priority Support', completeInterpretationWorkflow: 'Complete interpretation workflow', ultrasoundInstallation: 'Ultrasound device integration installed by the CLIENTA team', ultrasoundAndXrayInstallation: 'Ultrasound and X-ray device integration installed by the CLIENTA team',
         },
         he: {
           clientAppointments: 'ניהול לקוחות ותורים', invoicesDocuments: 'חשבוניות ומסמכים', prescriptions: 'מרשמים', staffManagement: 'ניהול צוות', reports: 'דוחות',
           everythingBasic: 'כל מה שכלול ב-BASIC', advancedClinicTools: 'כלים מתקדמים לניהול המרפאה', advancedReports: 'דוחות מתקדמים', moreComingSoon: 'יכולות נוספות בקרוב',
-          everythingPro: 'כל מה שכלול ב-PRO', medicalImaging: 'דימות רפואי / DICOM', dentalModule: 'מודול רפואת שיניים', advancedClinicCapabilities: 'יכולות מתקדמות למרפאה', prioritySupport: 'תמיכה בעדיפות',
+          everythingPro: 'כל מה שכלול ב-PRO', medicalImaging: 'דימות רפואי / DICOM', dentalModule: 'מודול רפואת שיניים', advancedClinicCapabilities: 'יכולות מתקדמות למרפאה', prioritySupport: 'תמיכה בעדיפות', completeInterpretationWorkflow: 'תהליך פענוח מלא', ultrasoundInstallation: 'חיבור מכשירי אולטרסאונד על ידי צוות ההתקנות של CLIENTA', ultrasoundAndXrayInstallation: 'חיבור מכשירי אולטרסאונד ורנטגן על ידי צוות ההתקנות של CLIENTA',
         },
         ar: {
           clientAppointments: 'إدارة العملاء والمواعيد', invoicesDocuments: 'الفواتير والمستندات', prescriptions: 'الوصفات الطبية', staffManagement: 'إدارة الطاقم', reports: 'التقارير',
           everythingBasic: 'كل ما يتضمنه BASIC', advancedClinicTools: 'أدوات متقدمة لإدارة العيادة', advancedReports: 'تقارير متقدمة', moreComingSoon: 'ميزات إضافية قريبًا',
-          everythingPro: 'كل ما يتضمنه PRO', medicalImaging: 'التصوير الطبي / DICOM', dentalModule: 'وحدة طب الأسنان', advancedClinicCapabilities: 'قدرات متقدمة للعيادة', prioritySupport: 'دعم ذو أولوية',
+          everythingPro: 'كل ما يتضمنه PRO', medicalImaging: 'التصوير الطبي / DICOM', dentalModule: 'وحدة طب الأسنان', advancedClinicCapabilities: 'قدرات متقدمة للعيادة', prioritySupport: 'دعم ذو أولوية', completeInterpretationWorkflow: 'سير عمل كامل للتفسير', ultrasoundInstallation: 'تركيب أجهزة الموجات فوق الصوتية بواسطة فريق CLIENTA', ultrasoundAndXrayInstallation: 'تركيب أجهزة الموجات فوق الصوتية والأشعة السينية بواسطة فريق CLIENTA',
         },
       }
       const featurePrefix = 'billing.clinicPlans.features.'
@@ -53,9 +53,11 @@ vi.mock('react-i18next', () => ({
         'billing.clinicPlans.basic': 'BASIC',
         'billing.clinicPlans.pro': 'PRO',
         'billing.clinicPlans.enterprise': 'ENTERPRISE',
+        'billing.clinicPlans.usImaging': mocks.language === 'he' ? 'דימות אולטרסאונד' : mocks.language === 'ar' ? 'تصوير بالموجات فوق الصوتية' : 'US Imaging',
         'billing.clinicPlans.perMonth': '/ month',
         'billing.clinicPlans.available': mocks.language === 'he' ? 'מוכן לרכישה' : mocks.language === 'ar' ? 'جاهز للشراء' : 'Ready to purchase',
         'billing.clinicPlans.comingSoon': 'Coming Soon',
+        'billing.clinicPlans.choosePlan': 'Choose plan',
         'billing.clinicPlans.currentPlan': mocks.language === 'he' ? 'המסלול הנוכחי' : mocks.language === 'ar' ? 'الخطة الحالية' : 'Current Plan',
         'billing.clinicPlans.planActive': mocks.language === 'he' ? 'המנוי פעיל' : mocks.language === 'ar' ? 'الخطة نشطة' : 'PLAN ACTIVE',
         'billing.clinicPlans.legacyPro': 'Legacy Pro subscription',
@@ -63,6 +65,7 @@ vi.mock('react-i18next', () => ({
         'billing.clinicPlans.effectiveDate': `Effective: ${options?.date ?? ''}`,
         'billing.clinicPlans.switchToBasic': 'Switch to Basic',
         'billing.clinicPlans.changeToEnterprise': 'Change to Enterprise',
+        'billing.clinicPlans.changeToUSImaging': 'Change to US Imaging',
         'billing.clinicPlans.prorationWarning': 'Stripe may charge a prorated amount.',
         'billing.clinicPlans.changeComplete': 'Plan updated.',
         'billing.clinicPlans.changeScheduled': 'Plan change scheduled.',
@@ -106,7 +109,7 @@ describe('active Clinic Billing plan management', () => {
 
   afterEach(cleanup)
 
-  it('renders Basic, legacy Pro, and Enterprise management cards for an active Clinic', () => {
+  it('renders Basic, legacy Pro, US Imaging, and Enterprise management cards for an active Clinic', () => {
     render(<BillingPage />)
 
     expect(screen.getByRole('region', { name: 'Clinic subscription plans' })).toBeInTheDocument()
@@ -115,19 +118,25 @@ describe('active Clinic Billing plan management', () => {
     expect(screen.getByText('Current Plan')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'BASIC' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'PRO' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'US Imaging' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'ENTERPRISE' })).toBeInTheDocument()
     for (const feature of [
       'Client & Appointment Management', 'Invoices & Documents', 'Prescriptions', 'Staff Management', 'Reports',
       'Everything in BASIC', 'Advanced Clinic Tools', 'Advanced Reports', 'More features coming soon',
       'Everything in PRO', 'Medical Imaging / DICOM', 'Dental Module', 'Advanced Clinic Capabilities', 'Priority Support',
+      'Complete interpretation workflow',
+      'Ultrasound device integration installed by the CLIENTA team',
+      'Ultrasound and X-ray device integration installed by the CLIENTA team',
     ]) {
-      expect(screen.getByText(feature)).toBeInTheDocument()
+      expect(screen.getAllByText(feature).length).toBeGreaterThan(0)
     }
     expect(screen.getByText('€86')).toBeInTheDocument()
-    expect(screen.getByText('€315')).toBeInTheDocument()
+    expect(screen.getByText('€262')).toBeInTheDocument()
+    expect(screen.getByText('€330')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Coming Soon' })).toBeDisabled()
     expect(screen.getAllByText('Coming Soon').length).toBeGreaterThan(0)
     expect(screen.getByRole('button', { name: 'Switch to Basic' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Change to US Imaging' })).toBeEnabled()
     expect(screen.queryByText('Stripe may charge a prorated amount.')).not.toBeInTheDocument()
   })
 
@@ -182,7 +191,7 @@ describe('active Clinic Billing plan management', () => {
     expect(screen.getByText('Billing management is unavailable.')).toBeInTheDocument()
   })
 
-  it('keeps plan names English uppercase while localizing the banner label', () => {
+  it('localizes US Imaging while preserving existing plan headings in Hebrew', () => {
     mocks.language = 'he'
     render(<BillingPage />)
 
@@ -190,6 +199,7 @@ describe('active Clinic Billing plan management', () => {
     expect(screen.getByText('המסלול הנוכחי')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'BASIC' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'PRO' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'דימות אולטרסאונד' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'ENTERPRISE' })).toBeInTheDocument()
     expect(screen.getByText('ניהול לקוחות ותורים')).toBeInTheDocument()
     expect(screen.getByText('כל מה שכלול ב-BASIC')).toBeInTheDocument()
@@ -204,30 +214,34 @@ describe('active Clinic Billing plan management', () => {
     expect(screen.getByText('الخطة الحالية')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'BASIC' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'PRO' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'تصوير بالموجات فوق الصوتية' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'ENTERPRISE' })).toBeInTheDocument()
     for (const feature of [
       'إدارة العملاء والمواعيد', 'الفواتير والمستندات', 'الوصفات الطبية', 'إدارة الطاقم', 'التقارير',
       'كل ما يتضمنه BASIC', 'أدوات متقدمة لإدارة العيادة', 'تقارير متقدمة', 'ميزات إضافية قريبًا',
       'كل ما يتضمنه PRO', 'التصوير الطبي / DICOM', 'وحدة طب الأسنان', 'قدرات متقدمة للعيادة', 'دعم ذو أولوية',
     ]) {
-      expect(screen.getByText(feature)).toBeInTheDocument()
+      expect(screen.getAllByText(feature).length).toBeGreaterThan(0)
     }
   })
 
-  it('renders translated features and uppercase plan names on Clinic checkout cards, with Pro disabled', () => {
+  it('renders Clinic checkout cards in commercial order and submits US Imaging selection', () => {
     const onChoosePlan = vi.fn()
     render(<ClinicSubscriptionPlans isLoading={false} onChoosePlan={onChoosePlan} />)
 
     expect(screen.getByRole('heading', { name: 'BASIC' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'PRO' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'US Imaging' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'ENTERPRISE' })).toBeInTheDocument()
-    expect(screen.getAllByText('Ready to purchase').length).toBe(2)
+    expect(screen.getAllByText('Ready to purchase').length).toBe(3)
     expect(screen.getByText('Client & Appointment Management')).toBeInTheDocument()
     expect(screen.getByText('Everything in BASIC')).toBeInTheDocument()
-    expect(screen.getByText('Everything in PRO')).toBeInTheDocument()
+    expect(screen.getAllByText('Everything in PRO').length).toBeGreaterThan(0)
     expect(screen.getByRole('button', { name: 'Coming Soon' })).toBeDisabled()
     expect(screen.getByRole('region', { name: 'Clinic subscription plans' })).toHaveAttribute('dir', 'ltr')
-    expect(onChoosePlan).not.toHaveBeenCalled()
+    fireEvent.click(screen.getAllByRole('button', { name: 'Choose plan' })[1])
+    expect(onChoosePlan).toHaveBeenCalledWith(4)
+    expect(onChoosePlan).toHaveBeenCalledTimes(1)
   })
 
   it('warns Basic tenants about proration before an immediate Enterprise upgrade', async () => {
@@ -248,11 +262,71 @@ describe('active Clinic Billing plan management', () => {
     mocks.changePlan.mockResolvedValue({ type: 'upgrade', newPlan: 'Enterprise', effectiveImmediately: true })
     render(<BillingPage />)
 
+    expect(screen.getAllByText('Stripe may charge a prorated amount.').length).toBeGreaterThan(0)
+    fireEvent.click(screen.getByRole('button', { name: 'Change to Enterprise' }))
+
+    await waitFor(() => expect(mocks.changePlan).toHaveBeenCalledWith(3, 'Monthly'))
+    expect(await screen.findByText('Plan updated.')).toBeInTheDocument()
+    expect(screen.getByText('Current Plan', { selector: 'p' }).parentElement?.textContent).toContain('ENTERPRISE')
+  })
+
+  it('supports an immediate US Imaging to Enterprise upgrade', async () => {
+    mocks.useTenant.mockReturnValue({
+      tenant: {
+        id: 'tenant-clinic',
+        productType: 'clinic',
+        plan: 'USImaging',
+        subscriptionStatus: 'Active',
+        scheduledPlan: null,
+        scheduledPlanChangeAt: null,
+        isSuspended: false,
+      },
+      daysLeft: 0,
+      loading: false,
+      error: null,
+    })
+    mocks.changePlan.mockResolvedValue({ type: 'upgrade', newPlan: 'Enterprise', effectiveImmediately: true })
+    render(<BillingPage />)
+
     expect(screen.getByText('Stripe may charge a prorated amount.')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Change to Enterprise' }))
 
     await waitFor(() => expect(mocks.changePlan).toHaveBeenCalledWith(3, 'Monthly'))
     expect(await screen.findByText('Plan updated.')).toBeInTheDocument()
+    expect(screen.getByText('Current Plan', { selector: 'p' }).parentElement?.textContent).toContain('ENTERPRISE')
+  })
+
+  it('keeps Enterprise active while an Enterprise to US Imaging downgrade is scheduled', async () => {
+    mocks.useTenant.mockReturnValue({
+      tenant: {
+        id: 'tenant-clinic',
+        productType: 'clinic',
+        plan: 'Enterprise',
+        subscriptionStatus: 'Active',
+        scheduledPlan: null,
+        scheduledPlanChangeAt: null,
+        isSuspended: false,
+      },
+      daysLeft: 0,
+      loading: false,
+      error: null,
+    })
+    mocks.changePlan.mockResolvedValue({
+      type: 'downgrade',
+      scheduledPlan: 'USImaging',
+      scheduledDate: '2026-12-17T08:30:00Z',
+      effectiveImmediately: false,
+    })
+    render(<BillingPage />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Change to US Imaging' }))
+
+    await waitFor(() => expect(mocks.changePlan).toHaveBeenCalledWith(4, 'Monthly'))
+    expect(await screen.findByText('Plan change scheduled.')).toBeInTheDocument()
+    const scheduledStatus = screen.getAllByRole('status').find((element) =>
+      element.textContent?.includes('Effective:'),
+    )
+    expect(scheduledStatus?.textContent).toContain('Scheduled: US Imaging')
     expect(screen.getByText('Current Plan', { selector: 'p' }).parentElement?.textContent).toContain('ENTERPRISE')
   })
 

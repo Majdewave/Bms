@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'react-toastify'
 import { ArrowUpRight, ChevronLeft, ChevronRight, Circle, Contrast, CornerUpRight, Crosshair, Eraser, FileImage, FlipHorizontal2, FlipVertical2, Hand, LayoutGrid, Loader2, Maximize, Minimize, Minus, MoveHorizontal, Plus, Redo2, RefreshCw, RectangleHorizontal, Ruler, RotateCcw, RotateCw, SunMedium, Trash2, Undo2, ZoomIn, ZoomOut } from 'lucide-react'
@@ -12,6 +12,18 @@ import type {
   ImagingStudyHierarchy,
   UpdateImagingAnnotationRequest,
 } from '@/api/imaging'
+import {
+  DicomDownloadCancelledError,
+  DicomDownloadQueue,
+  isDicomDownloadCancellation,
+  reportDicomViewportLoadFailure,
+  type DicomDownloadContext,
+} from './dicomDownloadQueue'
+import {
+  AnnotationLoadManager,
+  applyAnnotationsIfCurrent,
+  shouldReportAnnotationLoadFailure,
+} from './annotationLoadManager'
 
 let cornerstoneCoreModule: any = null
 let cornerstoneLoaderModule: any = null
@@ -37,6 +49,10 @@ type SideMarkerLabel = typeof sideMarkerLabels[number]
 const sideMarkerToolNames = sideMarkerLabels.map((label) => `${label}Marker`)
 const persistedToolNames = new Set([...optionalToolNames.map((name) => name.replace('Tool', '')), ...sideMarkerToolNames])
 const isSideMarkerToolName = (toolName: string | undefined): boolean => !!toolName && sideMarkerToolNames.includes(toolName)
+const maxConcurrentDicomDownloads = 4
+const backgroundDicomDownloadWorkers = 3
+
+type ViewerLoadScope = DicomDownloadContext & { controller: AbortController }
 
 const createSideMarkerTools = (core: any, tools: any) => {
   return sideMarkerLabels.map((label) => {
@@ -321,8 +337,12 @@ export const detectDicomFrameCount = async (loader: any, imageId: string): Promi
 
 interface DicomViewerProps {
   instances: ImagingInstanceDetail[]
-  loadInstanceFile?: (instanceId: string) => Promise<Blob>
-  loadInstanceAnnotations?: (instanceId: string, frameNumber: number) => Promise<ImagingAnnotation[]>
+  loadInstanceFile?: (instanceId: string, signal: AbortSignal) => Promise<Blob>
+  loadInstanceAnnotations?: (
+    instanceId: string,
+    frameNumber: number,
+    signal: AbortSignal,
+  ) => Promise<ImagingAnnotation[]>
   createMarkerAnnotation?: (request: CreateImagingAnnotationRequest) => Promise<ImagingAnnotation>
   updateMarkerAnnotation?: (annotationId: string, request: UpdateImagingAnnotationRequest) => Promise<ImagingAnnotation>
   deleteMarkerAnnotation?: (annotationId: string) => Promise<void>
@@ -361,6 +381,9 @@ const DicomViewer = ({
   selectedSeriesIndex = 0,
   onSeriesChange,
 }: DicomViewerProps) => {
+  const reactId = useId().replace(/:/g, '')
+  const renderingEngineId = `dicom-viewer-${reactId}`
+  const toolGroupId = `${renderingEngineId}-tools`
   console.log('[DicomViewer] BUILD MARKER 2026-08-24-ROTATE-FIX-01')
   const { t } = useTranslation()
   type ViewportState = {
@@ -383,6 +406,18 @@ const DicomViewer = ({
   const imageCacheRef = useRef(
     new Map<string, { imageId: string; fileIndex: number | null }>()
   )
+  const imageDownloadQueueRef = useRef<DicomDownloadQueue | null>(null)
+  const activeLoadScopeRef = useRef<ViewerLoadScope | null>(null)
+  const loadGenerationRef = useRef(0)
+  const navigationControllersRef = useRef(new Map<number, AbortController>())
+  const pendingViewerTasksRef = useRef(new Set<Promise<unknown>>())
+  const viewportStackInstanceIndicesRef = useRef<number[][]>([[], [], [], []])
+  const viewportStackOperationsRef = useRef(new Map<string, Promise<void>>())
+  const viewportNavigationGenerationRef = useRef<number[]>([0, 0, 0, 0])
+  const dicomFrameCountsRef = useRef(new Map<string, number>())
+  const thumbnailLoadsRef = useRef(new Set<string>())
+  const thumbnailGenerationRef = useRef(0)
+  const thumbnailLoadsEnabledRef = useRef(false)
   const fullscreenRef = useRef<HTMLDivElement | null>(null)
   const viewportElementsRef = useRef<Record<string, HTMLDivElement | null>>({})
   const thumbnailElementsRef = useRef<Record<string, HTMLDivElement | null>>({})
@@ -415,8 +450,17 @@ const DicomViewer = ({
   const lastObservedAnnotationSnapshotRef = useRef<AnnotationHistorySnapshot | null>(null)
   const savingAnnotationUidsRef = useRef(new Set<string>())
   const annotationSavePromisesRef = useRef(new Map<string, Promise<void>>())
-  const annotationLoadKeysRef = useRef(new Set<string>())
+  const annotationLoadManagerRef = useRef<AnnotationLoadManager<ImagingAnnotation> | null>(null)
+  if (!annotationLoadManagerRef.current) {
+    annotationLoadManagerRef.current = new AnnotationLoadManager<ImagingAnnotation>()
+  }
   const annotationViewportScopesRef = useRef(new Map<number, string>())
+  const annotationAppliedScopesRef = useRef(new Map<number, string>())
+  const annotationPendingScopesRef = useRef(new Map<number, { scopeKey: string }>())
+  const annotationPlaybackClearedRef = useRef(new Set<number>())
+  const previousStudyIdRef = useRef(study?.id)
+  const currentStudyIdRef = useRef(study?.id)
+  currentStudyIdRef.current = study?.id
   const disposedRef = useRef(false)
   const viewportStatesRef = useRef<ViewportState[]>([])
   const activeViewportIndexRef = useRef(0)
@@ -426,6 +470,8 @@ const DicomViewer = ({
   const [activeSideMarker, setActiveSideMarker] = useState<'L' | 'R' | 'AP' | 'PA' | 'LAT' | null>(null)
   const [cineFps, setCineFps] = useState(15)
   const [cinePlaying, setCinePlaying] = useState(false)
+  const cinePlayingRef = useRef(cinePlaying)
+  cinePlayingRef.current = cinePlaying
   const [layout, setLayout] = useState<'1x1' | '1x2' | '2x2'>('1x1')
   const [activeViewportIndex, setActiveViewportIndex] = useState(0)
   const diagnosticAreaRef = useRef<HTMLDivElement | null>(null)
@@ -440,7 +486,6 @@ const DicomViewer = ({
   const [showMetadata] = useState(true)
   const viewportCount = layout === '1x1' ? 1 : layout === '1x2' ? 2 : 4
   const activeState = viewportStates[activeViewportIndex] ?? emptyState(selectedSeriesIndex)
-  const viewportInstanceKey = viewportStates.map((state) => state.instanceIndex).join('|')
   const instance = instances[currentIndex] ?? instances[0] ?? null
   const instanceIdsKey = instances.map(({ id }) => id).join('|')
   const numberOfFrames = activeState.numberOfFrames
@@ -453,7 +498,22 @@ const DicomViewer = ({
   viewportStatesRef.current = viewportStates
   activeViewportIndexRef.current = activeViewportIndex
 
-  const updateState = (index: number, update: Partial<ViewportState>) => setViewportStates((current) => current.map((state, stateIndex) => stateIndex === index ? { ...state, ...update } : state))
+  const updateState = (index: number, update: Partial<ViewportState>) => {
+    if (disposedRef.current) return
+    setViewportStates((current) => current.map((state, stateIndex) => stateIndex === index ? { ...state, ...update } : state))
+  }
+  const trackViewerTask = (task: Promise<unknown>) => {
+    pendingViewerTasksRef.current.add(task)
+    void task.then(
+      () => pendingViewerTasksRef.current.delete(task),
+      () => pendingViewerTasksRef.current.delete(task),
+    )
+    return task
+  }
+  const abortActiveLoadScope = () => {
+    activeLoadScopeRef.current?.controller.abort()
+    navigationControllersRef.current.forEach((controller) => controller.abort())
+  }
   const registerViewportElement = useCallback((id: string, element: HTMLDivElement | null) => {
     if (viewportElementsRef.current[id] === element) return
     viewportElementsRef.current[id] = element
@@ -476,19 +536,52 @@ const DicomViewer = ({
     if (cineTimerRef.current !== null) window.clearInterval(cineTimerRef.current)
     cineTimerRef.current = null
     cineViewportRef.current = null
-    setCinePlaying(false)
+    if (!disposedRef.current) setCinePlaying(false)
   }
   const viewportId = (index: number) => index === 0 ? 'dicom-viewport' : `dicom-viewport-${index}`
 
-  const loadImageIds = async (loader: any, targetInstances: ImagingInstanceDetail[]) => {
-    const imageIds: string[] = []
-    for (const target of targetInstances) {
-      const cached = imageCacheRef.current.get(target.id)
-      if (cached) { imageIds.push(cached.imageId); continue }
-      const blob = loadInstanceFile
-        ? await loadInstanceFile(target.id)
-        : await imagingService.getInstanceFileBlob(target.id)
+  const createChildLoadScope = (
+    parent: ViewerLoadScope,
+    isCurrent: () => boolean = () => true,
+  ): ViewerLoadScope & { cleanup: () => void } => {
+    const controller = new AbortController()
+    const abortFromParent = () => controller.abort()
+    if (parent.signal.aborted) controller.abort()
+    else parent.signal.addEventListener('abort', abortFromParent, { once: true })
 
+    return {
+      controller,
+      signal: controller.signal,
+      isCurrent: () =>
+        !disposedRef.current &&
+        !controller.signal.aborted &&
+        parent.isCurrent() &&
+        isCurrent(),
+      cleanup: () => parent.signal.removeEventListener('abort', abortFromParent),
+    }
+  }
+
+  const loadImageId = (
+    loader: any,
+    target: ImagingInstanceDetail,
+    priority: 'foreground' | 'background',
+    context: DicomDownloadContext,
+  ): Promise<string> => {
+    if (disposedRef.current || context.signal.aborted || !context.isCurrent()) {
+      return Promise.reject(new DicomDownloadCancelledError())
+    }
+    const cached = imageCacheRef.current.get(target.id)
+    if (cached) return Promise.resolve(cached.imageId)
+
+    const queue = imageDownloadQueueRef.current
+    if (!queue) return Promise.reject(new DicomDownloadCancelledError())
+
+    return queue.load(target.id, priority, context, {
+      download: (signal) => loadInstanceFile
+        ? loadInstanceFile(target.id, signal)
+        : imagingService.getInstanceFileBlob(target.id, signal),
+      prepare: async (blob, signal, isCurrent) => {
+        if (signal.aborted || !isCurrent()) throw new DicomDownloadCancelledError()
         console.log('[DicomViewer][BLOB CHECK]', {
           instanceId: target.id,
           size: blob.size,
@@ -496,6 +589,7 @@ const DicomViewer = ({
         })
 
         const bytes = new Uint8Array(await blob.slice(0, 132).arrayBuffer())
+        if (signal.aborted || !isCurrent()) throw new DicomDownloadCancelledError()
 
         console.log('[DicomViewer][BLOB CHECK]', {
           first16: Array.from(bytes.slice(0, 16)),
@@ -504,77 +598,177 @@ const DicomViewer = ({
               ? String.fromCharCode(...bytes.slice(128, 132))
               : 'TOO_SHORT',
         })
-
-
-      const imageId = loader.wadouri.fileManager.add(blob)
-      imageCacheRef.current.set(target.id, { imageId, fileIndex: getFileManagerIndexFromImageId(imageId) })
-      imageIds.push(imageId)
-    }
-    return imageIds
+      },
+      register: (blob, isCurrent) => {
+        if (disposedRef.current || !isCurrent()) {
+          throw new DicomDownloadCancelledError()
+        }
+        const imageId = loader.wadouri.fileManager.add(blob)
+        imageCacheRef.current.set(target.id, {
+          imageId,
+          fileIndex: getFileManagerIndexFromImageId(imageId),
+        })
+        return imageId
+      },
+    })
   }
 
-  const loadSeriesThumbnails = async (isCancelled: () => boolean = () => false) => {
-    if (!renderingEngineRef.current || series.length === 0) return
-
-    try {
-      const { core, loader } = await ensureCornerstoneReady()
-      for (const targetSeries of series) {
-        if (isCancelled() || disposedRef.current) return
-        const element = thumbnailElementsRef.current[`thumbnail-${targetSeries.id}`]
-        const target = targetSeries.instances.find((item) => item.storageStatus === 'LocalAndS3')
-        const id = `thumbnail-${targetSeries.id}`
-
-        if (!element) continue
-        if (renderingEngineRef.current.getViewport(id)) {
-          setThumbnailStates((current) => ({ ...current, [targetSeries.id]: 'ready' }))
-          continue
-        }
-        if (!target) {
-          setThumbnailStates((current) => ({ ...current, [targetSeries.id]: 'unavailable' }))
-          continue
-        }
-
-        setThumbnailStates((current) => ({ ...current, [targetSeries.id]: 'loading' }))
-        try {
-          const [imageId] = await loadImageIds(loader, [target])
-          if (isCancelled() || disposedRef.current) return
-          renderingEngineRef.current.enableElement({ element, viewportId: id, type: core.Enums.ViewportType.STACK })
-          const viewport = renderingEngineRef.current.getViewport(id)
-          await viewport.setStack([imageId], 0)
-          viewport.resetCamera({ resetPan: true, resetZoom: true, resetToCenter: true })
-          viewport.render?.()
-          setThumbnailStates((current) => ({ ...current, [targetSeries.id]: 'ready' }))
-        } catch (error) {
-          console.warn('[DicomViewer] series thumbnail failed', { seriesId: targetSeries.id, error })
-          setThumbnailStates((current) => ({ ...current, [targetSeries.id]: 'error' }))
+  const loadImageIds = async (
+    loader: any,
+    targetInstances: ImagingInstanceDetail[],
+    throughIndex: number,
+    priority: 'foreground' | 'background',
+    context: DicomDownloadContext,
+  ): Promise<string[]> => {
+    const lastIndex = Math.min(throughIndex, targetInstances.length - 1)
+    const imageIds = new Array<string | undefined>(lastIndex + 1)
+    let nextIndex = 0
+    const worker = async () => {
+      while (context.isCurrent() && !context.signal.aborted && !disposedRef.current) {
+        const index = nextIndex
+        nextIndex += 1
+        if (index > lastIndex) return
+        imageIds[index] = await loadImageId(loader, targetInstances[index], priority, context)
+        if (!context.isCurrent() || context.signal.aborted || disposedRef.current) {
+          throw new DicomDownloadCancelledError()
         }
       }
-      renderingEngineRef.current.render()
-    } catch (error) {
-      console.warn('[DicomViewer] series thumbnail initialization failed', error)
-      setThumbnailStates(Object.fromEntries(series.map((targetSeries) => [targetSeries.id, 'error'])))
     }
+    const workerCount = Math.min(backgroundDicomDownloadWorkers, lastIndex + 1)
+    await Promise.all(Array.from({ length: workerCount }, () => worker()))
+    if (!context.isCurrent() || context.signal.aborted || disposedRef.current) {
+      throw new DicomDownloadCancelledError()
+    }
+    return imageIds.map((imageId) => {
+      if (imageId === undefined) throw new DicomDownloadCancelledError()
+      return imageId
+    })
   }
 
-  useEffect(() => {
-    setThumbnailStates(Object.fromEntries(series.map((targetSeries) => [targetSeries.id, 'loading'])))
-  }, [series])
-
-  useEffect(() => {
-    let cancelled = false
-    void ensureEngine()
-      .then(() => loadSeriesThumbnails(() => cancelled))
-      .catch((error) => {
-        if (!cancelled) {
-          console.warn('[DicomViewer] series thumbnail startup failed', error)
-          setThumbnailStates(Object.fromEntries(series.map((targetSeries) => [targetSeries.id, 'error'])))
+  const prefetchRemainingInstances = async (
+    loader: any,
+    targetInstances: ImagingInstanceDetail[],
+    selectedIndex: number,
+    context: DicomDownloadContext,
+  ) => {
+    const remainingIndices = targetInstances
+      .map((_, index) => index)
+      .filter((index) => index !== selectedIndex)
+    let nextPosition = 0
+    const worker = async () => {
+      while (context.isCurrent() && !context.signal.aborted && !disposedRef.current) {
+        const position = nextPosition
+        nextPosition += 1
+        if (position >= remainingIndices.length) return
+        const index = remainingIndices[position]
+        try {
+          await loadImageId(loader, targetInstances[index], 'background', context)
+        } catch (error) {
+          if (context.isCurrent() && !isDicomDownloadCancellation(error)) {
+            console.warn('[DicomViewer] background instance prefetch failed', {
+              instanceId: targetInstances[index].id,
+              error,
+            })
+          }
         }
-      })
-
-    return () => {
-      cancelled = true
+      }
     }
-  }, [series])
+    const workerCount = Math.min(backgroundDicomDownloadWorkers, remainingIndices.length)
+    await Promise.all(Array.from({ length: workerCount }, () => worker()))
+  }
+
+  const getFrameCount = async (
+    loader: any,
+    instanceId: string,
+    imageId: string,
+    context: DicomDownloadContext,
+  ) => {
+    if (disposedRef.current || context.signal.aborted || !context.isCurrent()) {
+      throw new DicomDownloadCancelledError()
+    }
+    const cached = dicomFrameCountsRef.current.get(instanceId)
+    if (cached !== undefined) return cached
+    const count = await detectDicomFrameCount(loader, imageId)
+    if (disposedRef.current || context.signal.aborted || !context.isCurrent()) {
+      throw new DicomDownloadCancelledError()
+    }
+    dicomFrameCountsRef.current.set(instanceId, count)
+    return count
+  }
+
+  const setViewportStack = async (
+    id: string,
+    viewport: any,
+    imageIds: string[],
+    initialIndex: number,
+    isCancelled: () => boolean,
+  ): Promise<boolean> => {
+    if (disposedRef.current || isCancelled()) return false
+    const previousOperation = viewportStackOperationsRef.current.get(id) ?? Promise.resolve()
+    const operation = previousOperation.catch(() => undefined).then(async () => {
+      if (disposedRef.current || isCancelled()) return false
+      await viewport.setStack(imageIds, initialIndex)
+      return !disposedRef.current && !isCancelled()
+    })
+    viewportStackOperationsRef.current.set(id, operation.then(() => undefined, () => undefined))
+    return operation
+  }
+
+  const loadSeriesThumbnail = async (
+    targetSeries: ImagingSeriesDetail,
+    parentScope = activeLoadScopeRef.current,
+  ) => {
+    if (!parentScope?.isCurrent() || !thumbnailLoadsEnabledRef.current || disposedRef.current) return
+    const generation = thumbnailGenerationRef.current
+    const target = targetSeries.instances.find((item) => item.storageStatus === 'LocalAndS3')
+    const element = thumbnailElementsRef.current[`thumbnail-${targetSeries.id}`]
+    const id = `thumbnail-${targetSeries.id}`
+    if (!target || !element || !renderingEngineRef.current) return
+    if (thumbnailLoadsRef.current.has(targetSeries.id)) return
+    if (renderingEngineRef.current.getViewport(id)) {
+      setThumbnailStates((current) => ({ ...current, [targetSeries.id]: 'ready' }))
+      return
+    }
+
+    const context = createChildLoadScope(
+      parentScope,
+      () => generation === thumbnailGenerationRef.current,
+    )
+    const isCancelled = () =>
+      !context.isCurrent() || context.signal.aborted || disposedRef.current
+    thumbnailLoadsRef.current.add(targetSeries.id)
+    setThumbnailStates((current) => ({ ...current, [targetSeries.id]: 'loading' }))
+    try {
+      const { core, loader } = await ensureCornerstoneReady()
+      if (isCancelled()) return
+      const imageId = await loadImageId(loader, target, 'background', context)
+      if (isCancelled() || !element.isConnected) return
+      const engine = renderingEngineRef.current
+      if (!engine) return
+      if (!engine.getViewport(id)) {
+        engine.enableElement({
+          element,
+          viewportId: id,
+          type: core.Enums.ViewportType.STACK,
+        })
+      }
+      const viewport = engine.getViewport(id)
+      const stackSet = await setViewportStack(id, viewport, [imageId], 0, isCancelled)
+      if (!stackSet || isCancelled()) return
+      viewport.resetCamera({ resetPan: true, resetZoom: true, resetToCenter: true })
+      viewport.render?.()
+      setThumbnailStates((current) => ({ ...current, [targetSeries.id]: 'ready' }))
+    } catch (error) {
+      if (!isCancelled() && !isDicomDownloadCancellation(error)) {
+        console.warn('[DicomViewer] series thumbnail failed', { seriesId: targetSeries.id, error })
+        setThumbnailStates((current) => ({ ...current, [targetSeries.id]: 'error' }))
+      }
+    } finally {
+      context.controller.abort()
+      context.cleanup()
+      thumbnailLoadsRef.current.delete(targetSeries.id)
+    }
+  }
 
   const removeCachedFileManagerEntries = () => {
     imageCacheRef.current.forEach(({ fileIndex }) => { if (fileIndex !== null) cornerstoneLoaderModule?.wadouri.fileManager.remove(fileIndex) })
@@ -582,11 +776,12 @@ const DicomViewer = ({
   }
   const ensureEngine = async () => {
     const { core, tools } = await ensureCornerstoneReady()
+    if (disposedRef.current) throw new DicomDownloadCancelledError()
     console.log('[DicomViewer] B cornerstone initialized')
     if (!renderingEngineRef.current) {
-      renderingEngineRef.current = new core.RenderingEngine('dicom-viewer')
+      renderingEngineRef.current = new core.RenderingEngine(renderingEngineId)
       console.log('[DicomViewer] D rendering engine ready')
-      const toolGroup = tools.ToolGroupManager.createToolGroup('dicom-viewer-tools')
+      const toolGroup = tools.ToolGroupManager.createToolGroup(toolGroupId)
       if (!toolGroup) throw new Error('Unable to create DICOM viewer ToolGroup')
       const toolClasses = [tools.WindowLevelTool, tools.PanTool, tools.ZoomTool, tools.StackScrollTool, ...optionalToolNames.map((name) => tools[name]).filter(Boolean), ...sideMarkerToolClasses]
       toolClasses.forEach((toolClass: any) => toolGroup.addTool(toolClass.toolName))
@@ -643,6 +838,7 @@ const DicomViewer = ({
   }
   const enableVisibleViewports = async () => {
     const { core } = await ensureEngine()
+    if (disposedRef.current) throw new DicomDownloadCancelledError()
     const engine = renderingEngineRef.current
     console.log('[DicomViewer] C primary DOM element available', {
       exists: !!containerRef.current,
@@ -667,12 +863,26 @@ const DicomViewer = ({
 
   useEffect(() => {
     disposedRef.current = false
+    const downloadQueue = new DicomDownloadQueue(
+      maxConcurrentDicomDownloads,
+      () => disposedRef.current,
+    )
+    imageDownloadQueueRef.current = downloadQueue
     return () => {
       disposedRef.current = true
       stopCine()
+      activeLoadScopeRef.current?.controller.abort()
+      activeLoadScopeRef.current = null
+      navigationControllersRef.current.forEach((controller) => controller.abort())
+      navigationControllersRef.current.clear()
+      annotationLoadManagerRef.current?.clear()
+      annotationViewportScopesRef.current.clear()
+      annotationAppliedScopesRef.current.clear()
+      annotationPendingScopesRef.current.clear()
+      annotationPlaybackClearedRef.current.clear()
       for (let index = 0; index < 4; index += 1) {
         viewportGenerationRef.current[index] += 1
-        try { renderingEngineRef.current?.disableElement(viewportId(index)) } catch { /* already disabled */ }
+        viewportNavigationGenerationRef.current[index] += 1
       }
       annotationEventsCleanupRef.current?.()
       annotationEventsCleanupRef.current = null
@@ -682,11 +892,27 @@ const DicomViewer = ({
       annotationSavePromisesRef.current.clear()
       annotationUpdatePromisesRef.current.clear()
       annotationIdsByUidRef.current.clear()
-      if (toolGroupRef.current) cornerstoneToolsModule?.ToolGroupManager.destroyToolGroup(toolGroupRef.current.id)
-      removeCachedFileManagerEntries()
-      renderingEngineRef.current?.destroy()
+      const engine = renderingEngineRef.current
+      const toolGroup = toolGroupRef.current
+      const pendingStackOperations = [...viewportStackOperationsRef.current.values()]
+      const pendingViewerTasks = [...pendingViewerTasksRef.current]
+      const pendingDownloads = downloadQueue.cancelAll()
+      if (imageDownloadQueueRef.current === downloadQueue) imageDownloadQueueRef.current = null
       renderingEngineRef.current = null
       toolGroupRef.current = null
+      void (async () => {
+        await Promise.allSettled([
+          ...pendingStackOperations,
+          ...pendingViewerTasks,
+          pendingDownloads,
+        ])
+        for (let index = 0; index < 4; index += 1) {
+          try { engine?.disableElement(viewportId(index)) } catch { /* already disabled */ }
+        }
+        if (toolGroup) cornerstoneToolsModule?.ToolGroupManager.destroyToolGroup(toolGroup.id)
+        removeCachedFileManagerEntries()
+        engine?.destroy()
+      })()
     }
   }, [])
 
@@ -755,22 +981,56 @@ const DicomViewer = ({
 
   useEffect(() => {
     stopCine()
-    void enableVisibleViewports().catch((error) => console.warn('[DicomViewer] viewport layout failed', error))
+    void enableVisibleViewports().catch((error) => {
+      if (!disposedRef.current && !isDicomDownloadCancellation(error)) {
+        console.warn('[DicomViewer] viewport layout failed', error)
+      }
+    })
   }, [layout, viewportCount])
 
   useEffect(() => {
     let cancelled = false
+    const generationId = ++loadGenerationRef.current
+    const controller = new AbortController()
+    const scope: ViewerLoadScope = {
+      controller,
+      signal: controller.signal,
+      isCurrent: () =>
+        !cancelled &&
+        !disposedRef.current &&
+        !controller.signal.aborted &&
+        loadGenerationRef.current === generationId,
+    }
+    activeLoadScopeRef.current = scope
+    const effectGenerations = new Map<number, number>()
     const loadViewports = async () => {
       initialViewportFitTriggeredRef.current = false
+      thumbnailGenerationRef.current += 1
+      thumbnailLoadsEnabledRef.current = false
       let loadingIndex = activeViewportIndex
+      let isLoadingCancelled = () => !scope.isCurrent()
       try {
         console.log('[DicomViewer] A init effect entered')
         const { loader } = await ensureCornerstoneReady()
+        if (!scope.isCurrent()) return
         await enableVisibleViewports()
+        if (!scope.isCurrent()) return
         console.log('[DicomViewer] G starting primary DICOM load')
+        const prefetchJobs: Array<() => Promise<void>> = []
+        let primaryThumbnailSeries: ImagingSeriesDetail | undefined
         for (let index = 0; index < viewportCount; index += 1) {
+          if (!scope.isCurrent()) break
           loadingIndex = index
           const generation = ++viewportGenerationRef.current[index]
+          effectGenerations.set(index, generation)
+          const isCancelled = () =>
+            !scope.isCurrent() ||
+            generation !== viewportGenerationRef.current[index]
+          const context: DicomDownloadContext = {
+            signal: scope.signal,
+            isCurrent: () => !isCancelled(),
+          }
+          isLoadingCancelled = isCancelled
           const assignedSeries = series[viewportAssignments[index] ?? selectedSeriesIndex]
           const targetInstances = index === 0 && !assignedSeries
             ? instances
@@ -780,49 +1040,95 @@ const DicomViewer = ({
             updateState(index, { status: 'unavailable', errorMessage: '' })
             continue
           }
-          updateState(index, { seriesIndex: viewportAssignments[index] ?? selectedSeriesIndex, status: 'loading', errorMessage: '', instanceIndex: Math.min(targetIndex, targetInstances.length - 1), currentFrameIndex: 0, numberOfFrames: 1, isMultiFrame: false, frameImageIds: [] })
-          const imageIds = await loadImageIds(loader, targetInstances)
-          if (index === 0) console.log('[DicomViewer] H primary DICOM blobs received')
-          if (cancelled || generation !== viewportGenerationRef.current[index]) continue
-          const selectedImageId = imageIds[Math.min(targetIndex, imageIds.length - 1)] ?? imageIds[0]
+          const selectedIndex = Math.min(targetIndex, targetInstances.length - 1)
+          viewportStackInstanceIndicesRef.current[index] = []
+          updateState(index, { seriesIndex: viewportAssignments[index] ?? selectedSeriesIndex, status: 'loading', errorMessage: '', instanceIndex: selectedIndex, currentFrameIndex: 0, numberOfFrames: 1, isMultiFrame: false, frameImageIds: [] })
+          const selectedInstance = targetInstances[selectedIndex]
+          const selectedImageId = await loadImageId(loader, selectedInstance, 'foreground', context)
+          if (index === 0) console.log('[DicomViewer] H primary DICOM blob received')
+          if (isCancelled()) return
           if (index === 0) console.log('[DicomViewer] I primary imageId created')
-          const frameCount = await detectDicomFrameCount(loader, selectedImageId)
+          const frameCount = await getFrameCount(loader, selectedInstance.id, selectedImageId, context)
+          if (isCancelled()) return
         console.log('[DicomViewer][MULTIFRAME]', {
         selectedImageId,
-        selectedInstanceId:
-          targetInstances[Math.min(targetIndex, targetInstances.length - 1)]?.id,
+        selectedInstanceId: selectedInstance.id,
         detectedFrameCount: frameCount,
-        targetIndex,
+        targetIndex: selectedIndex,
         totalInstances: targetInstances.length,
       })
           const frameImageIds = frameCount > 1 ? Array.from({ length: frameCount }, (_, frame) => `${selectedImageId}&frame=${frame + 1}`) : []
-          const displayIds = frameImageIds.length ? frameImageIds : imageIds
+          const displayIds = frameImageIds.length ? frameImageIds : [selectedImageId]
           const viewport = renderingEngineRef.current?.getViewport(viewportId(index))
           if (!viewport) continue
           if (index === 0) console.log('[DicomViewer] J setStack starting')
-          await viewport.setStack(displayIds, frameImageIds.length ? 0 : Math.min(targetIndex, displayIds.length - 1))
+          const stackSet = await setViewportStack(
+            viewportId(index),
+            viewport,
+            displayIds,
+            0,
+            isCancelled,
+          )
           if (index === 0) console.log('[DicomViewer] K setStack completed')
-          if (cancelled || generation !== viewportGenerationRef.current[index]) continue
+          if (!stackSet || isCancelled()) {
+            if (isCancelled()) return
+            continue
+          }
+          viewportStackInstanceIndicesRef.current[index] = [selectedIndex]
           viewport.resetCamera({ resetPan: true, resetZoom: true, resetToCenter: true })
           updateState(index, { status: 'ready', numberOfFrames: frameCount, isMultiFrame: frameCount > 1, frameImageIds, currentFrameIndex: 0 })
-          if (index === 0) onCurrentIndexChange?.(Math.min(targetIndex, targetInstances.length - 1))
+          if (index === 0) {
+            onCurrentIndexChange?.(selectedIndex)
+            thumbnailLoadsEnabledRef.current = true
+            primaryThumbnailSeries = assignedSeries
+          }
           if (index === 0 && !initialViewportFitTriggeredRef.current) {
             initialViewportFitTriggeredRef.current = true
             scheduleStructuralViewportFit()
           }
+          prefetchJobs.push(() =>
+            prefetchRemainingInstances(loader, targetInstances, selectedIndex, context)
+          )
         }
+        if (!scope.isCurrent()) return
         renderingEngineRef.current?.render()
-        await loadSeriesThumbnails(() => cancelled)
         console.log('[DicomViewer] L render completed')
+        if (primaryThumbnailSeries) {
+          void trackViewerTask(loadSeriesThumbnail(primaryThumbnailSeries, scope))
+        }
+        for (const prefetchJob of prefetchJobs) {
+          void trackViewerTask(prefetchJob().catch((error) => {
+            if (scope.isCurrent() && !isDicomDownloadCancellation(error)) {
+              console.warn('[DicomViewer] background prefetch queue failed', error)
+            }
+          }))
+        }
       } catch (error) {
-        console.warn('[DicomViewer] viewport load failed', error)
-        if (!cancelled) updateState(loadingIndex, { status: 'error', errorMessage: t('imaging.unableToLoadImage') })
+        if (!reportDicomViewportLoadFailure(
+          error,
+          () => !isLoadingCancelled(),
+          (message, failure) => console.warn(message, failure),
+        )) return
+        updateState(loadingIndex, { status: 'error', errorMessage: t('imaging.unableToLoadImage') })
         stopCine()
       }
     }
-    void loadViewports()
-    return () => { cancelled = true; stopCine(); console.log('[DicomViewer] CLEANUP viewport load effect') }
-  }, [instanceIdsKey, currentIndex, viewportAssignments, viewportInstanceKey, series, layout, viewportCount, t])
+    void trackViewerTask(loadViewports())
+    return () => {
+      cancelled = true
+      controller.abort()
+      if (activeLoadScopeRef.current === scope) activeLoadScopeRef.current = null
+      if (loadGenerationRef.current === generationId) loadGenerationRef.current += 1
+      thumbnailGenerationRef.current += 1
+      effectGenerations.forEach((generation, index) => {
+        if (viewportGenerationRef.current[index] === generation) {
+          viewportGenerationRef.current[index] += 1
+        }
+      })
+      stopCine()
+      console.log('[DicomViewer] CLEANUP viewport load effect')
+    }
+  }, [instanceIdsKey, currentIndex, selectedSeriesIndex, viewportAssignments, series, study?.id, layout, viewportCount, t])
 
   useEffect(() => {
     if (!cinePlaying || cineViewportRef.current === null) return
@@ -834,24 +1140,98 @@ const DicomViewer = ({
   }, [cinePlaying, cineFps])
 
   useEffect(() => {
+    if (disposedRef.current) return
+    const scope = activeLoadScopeRef.current
+    if (!scope?.isCurrent()) return
     const state = viewportStates[activeViewportIndex]
     const viewport = renderingEngineRef.current?.getViewport(viewportId(activeViewportIndex))
     if (!viewport || state?.status !== 'ready') return
-    void viewport.setImageIdIndex(state.isMultiFrame ? state.currentFrameIndex : state.instanceIndex)
+    const stackIndices = viewportStackInstanceIndicesRef.current[activeViewportIndex]
+    const stackIndex = stackIndices.indexOf(state.instanceIndex)
+    const imageIndex = state.isMultiFrame
+      ? state.currentFrameIndex
+      : stackIndex >= 0
+        ? stackIndex
+        : null
+    if (imageIndex === null) return
+    const operation = Promise.resolve(viewport.setImageIdIndex(imageIndex)).catch((error) => {
+      if (scope.isCurrent() && !isDicomDownloadCancellation(error)) {
+        console.warn('[DicomViewer] image index change failed', error)
+      }
+    })
+    void trackViewerTask(operation)
   }, [activeViewportIndex, viewportStates])
 
   useEffect(() => {
+    if (previousStudyIdRef.current === study?.id) return
+    previousStudyIdRef.current = study?.id
+    annotationLoadManagerRef.current?.clear()
+    annotationViewportScopesRef.current.clear()
+    annotationAppliedScopesRef.current.clear()
+    annotationPendingScopesRef.current.clear()
+    annotationPlaybackClearedRef.current.clear()
+  }, [study?.id])
+
+  useEffect(() => {
     viewportStates.forEach((state, index) => {
-      if (state.status !== 'ready') return
+      if (state.status !== 'ready') {
+        annotationLoadManagerRef.current?.cancelViewport(index)
+        annotationViewportScopesRef.current.delete(index)
+        annotationAppliedScopesRef.current.delete(index)
+        annotationPendingScopesRef.current.delete(index)
+        annotationPlaybackClearedRef.current.delete(index)
+        return
+      }
+
       const context = getViewportContext(index)
-      if (!context) return
-      const scopeKey = `${context.imagingInstanceId}:${context.frameNumber}:${context.imageId ?? ''}`
-      if (annotationViewportScopesRef.current.get(index) === scopeKey) return
-      if (context.element) clearAnnotationsForViewport(context.element)
-      annotationViewportScopesRef.current.set(index, scopeKey)
-      if (!readOnly || canViewAnnotations) void loadAnnotationsForViewport(index)
+      if (!context?.element) {
+        annotationLoadManagerRef.current?.cancelViewport(index)
+        annotationViewportScopesRef.current.delete(index)
+        annotationAppliedScopesRef.current.delete(index)
+        annotationPendingScopesRef.current.delete(index)
+        annotationPlaybackClearedRef.current.delete(index)
+        return
+      }
+
+      const isCineViewport = cinePlaying && cineViewportRef.current === index
+      if (isCineViewport) {
+        annotationLoadManagerRef.current?.cancelViewport(index)
+        annotationPendingScopesRef.current.delete(index)
+        if (!annotationPlaybackClearedRef.current.has(index)) {
+          clearAnnotationsForViewport(context.element)
+          annotationAppliedScopesRef.current.delete(index)
+          annotationPlaybackClearedRef.current.add(index)
+        }
+        return
+      }
+      annotationPlaybackClearedRef.current.delete(index)
+
+      const scopeKey = `${study?.id ?? ''}:${context.imagingInstanceId}:${context.frameNumber}:${context.imageId}`
+      if (annotationViewportScopesRef.current.get(index) !== scopeKey) {
+        annotationLoadManagerRef.current?.cancelViewport(index)
+        annotationPendingScopesRef.current.delete(index)
+        clearAnnotationsForViewport(context.element)
+        annotationAppliedScopesRef.current.delete(index)
+        annotationViewportScopesRef.current.set(index, scopeKey)
+      }
+
+      if (annotationAppliedScopesRef.current.get(index) === scopeKey) return
+      if (annotationPendingScopesRef.current.get(index)?.scopeKey === scopeKey) return
+      if (!readOnly || canViewAnnotations) {
+        void trackViewerTask(loadAnnotationsForViewport(index, context, scopeKey))
+      }
     })
-  }, [viewportStates, viewportAssignments, series, instances, selectedSeriesIndex, canViewAnnotations, loadInstanceAnnotations])
+  }, [
+    viewportStates,
+    viewportAssignments,
+    series,
+    instances,
+    selectedSeriesIndex,
+    canViewAnnotations,
+    loadInstanceAnnotations,
+    cinePlaying,
+    study?.id,
+  ])
 
   const activateTool = (toolName: string) => {
     const toolGroup = toolGroupRef.current
@@ -884,12 +1264,14 @@ const DicomViewer = ({
     const viewport = renderingEngineRef.current?.getViewport(viewportId(index))
     if (!targetInstance || !viewport) return null
     const frameIndex = state.isMultiFrame ? state.currentFrameIndex : 0
+    const baseImageId = imageCacheRef.current.get(targetInstance.id)?.imageId
+    if (!baseImageId) return null
     return {
       viewport,
       element: viewportElementsRef.current[viewportId(index)],
       imagingInstanceId: targetInstance.id,
       frameNumber: toDatabaseFrameNumber(frameIndex),
-      imageId: viewport.getCurrentImageId?.() as string | undefined,
+      imageId: state.isMultiFrame ? `${baseImageId}&frame=${frameIndex + 1}` : baseImageId,
       frameOfReferenceUID: viewport.getFrameOfReferenceUID?.(),
       viewPlaneNormal: viewport.getCamera?.().viewPlaneNormal,
       viewUp: viewport.getCamera?.().viewUp,
@@ -903,6 +1285,10 @@ const DicomViewer = ({
       if (context && (!referencedImageId || context.imageId === referencedImageId)) return context
     }
     return getViewportContext(activeViewportIndexRef.current)
+  }
+
+  const invalidateAnnotationPayload = (instanceId: string, frameNumber: number) => {
+    annotationLoadManagerRef.current?.invalidate(instanceId, frameNumber)
   }
 
   const persistCompletedAnnotation = async (annotation: any) => {
@@ -931,6 +1317,7 @@ const DicomViewer = ({
       const createdAnnotation = isMarker && createMarkerAnnotation
         ? await createMarkerAnnotation(request)
         : await imagingService.createImagingAnnotation(request)
+      invalidateAnnotationPayload(request.imagingInstanceId, request.frameNumber)
       if (disposedRef.current) return
       annotationIdsByUidRef.current.set(annotationUid, createdAnnotation.id)
       persistedAnnotationUidsRef.current.add(annotationUid)
@@ -950,6 +1337,7 @@ const DicomViewer = ({
     const annotationUid = annotation?.annotationUID
     const annotationId = annotationUid ? annotationIdsByUidRef.current.get(annotationUid) : undefined
     if (!annotationUid || !annotationId || deletingAnnotationUidsRef.current.has(annotationUid)) return
+    const context = findAnnotationViewport(annotation)
     if (updatingAnnotationUidsRef.current.has(annotationUid)) {
       pendingAnnotationUpdatesRef.current.set(annotationUid, annotation)
       return
@@ -967,6 +1355,7 @@ const DicomViewer = ({
       console.log('[DicomViewer][Annotations] UPDATE START', { annotationUid, annotationId })
       if (isInterpreterMarker && updateMarkerAnnotation) await updateMarkerAnnotation(annotationId, request)
       else await imagingService.updateImagingAnnotation(annotationId, request)
+      if (context) invalidateAnnotationPayload(context.imagingInstanceId, context.frameNumber)
       if (!disposedRef.current) lastObservedAnnotationSnapshotRef.current = createAnnotationHistorySnapshot()
       console.log('[DicomViewer][Annotations] UPDATE SUCCESS', { annotationUid, annotationId })
     } catch (error) {
@@ -1032,89 +1421,137 @@ const DicomViewer = ({
     })
   }
 
-  const loadAnnotationsForViewport = async (index: number) => {
-    const context = getViewportContext(index)
-    if (!context || !context.element) return
-    const loadKey = `${context.imagingInstanceId}:${context.frameNumber}:${index}`
-    if (annotationLoadKeysRef.current.has(loadKey)) return
-    annotationLoadKeysRef.current.add(loadKey)
-    console.log('[DicomViewer][Annotations] LOAD START', { imagingInstanceId: context.imagingInstanceId, frameNumber: context.frameNumber })
-    try {
-      const annotations = await (loadInstanceAnnotations
-        ? loadInstanceAnnotations(context.imagingInstanceId, context.frameNumber)
-        : imagingService.getImagingAnnotations(context.imagingInstanceId, context.frameNumber))
-      const annotationState = getAnnotationState()
-      const localUids = new Set(annotationState?.getAllAnnotations().map((item: any) => item.annotationUID) ?? [])
-      restoringAnnotationsRef.current = true
-      try {
-        annotations.forEach((stored: ImagingAnnotation) => {
-        try {
-            if (!persistedToolNames.has(stored.toolName)) return
-          annotationIdsByUidRef.current.set(stored.annotationUid, stored.id)
-          persistedAnnotationUidsRef.current.add(stored.annotationUid)
-          if (localUids.has(stored.annotationUid)) return
-          const geometry = parseAnnotationGeometry(stored.geometry)
-          console.log('[DicomViewer][Annotations] RESTORE SOURCE', {
-            id: stored.id,
-            annotationUid: stored.annotationUid,
-            toolName: stored.toolName,
-            imagingInstanceId: stored.imagingInstanceId,
-            frameNumber: stored.frameNumber,
-            geometryKeys: Object.keys(geometry),
-            dataKeys: Object.keys(geometry.data ?? {}),
-            metadataKeys: Object.keys(geometry.metadata ?? {}),
-          })
-          const restoredAnnotation = {
-            annotationUID: stored.annotationUid,
-            metadata: {
-              toolName: stored.toolName,
-              FrameOfReferenceUID: context.frameOfReferenceUID,
-              referencedImageId: context.imageId,
-              viewPlaneNormal: context.viewPlaneNormal,
-              viewUp: context.viewUp,
-            },
-            data: {
-              ...geometry.data,
-              handles: {
-                ...(geometry.data.handles as Record<string, unknown>),
-                activeHandleIndex: null,
-              },
-              ...(stored.label !== null && stored.label !== undefined ? { label: stored.label } : {}),
-            },
-            highlighted: false,
-            isLocked: readOnly && !isSideMarkerToolName(stored.toolName),
-            isVisible: true,
-            invalidated: true,
-            isSelected: false,
-          }
-          console.log('[DicomViewer][Annotations] RESTORE OBJECT', getAnnotationDiagnostics(restoredAnnotation))
-          annotationState?.addAnnotation(restoredAnnotation, context.element)
-          const foundAfterAdd = !!annotationState?.getAnnotation(stored.annotationUid)
-          console.log('[DicomViewer][Annotations] RESTORE ADDED', {
-            annotationUid: stored.annotationUid,
-            foundAfterAdd,
-            viewportId: context.viewport.id,
-            currentImageId: context.imageId,
-            })
-        } catch (error) {
-          console.error('[DicomViewer][Annotations] RESTORE FAILED', {
-            annotationUid: stored.annotationUid,
-            toolName: stored.toolName,
-            error,
-            })
-        }
-          })
-      } finally {
-        restoringAnnotationsRef.current = false
+  const loadAnnotationsForViewport = async (
+    index: number,
+    context: NonNullable<ReturnType<typeof getViewportContext>>,
+    scopeKey: string,
+  ) => {
+    const manager = annotationLoadManagerRef.current
+    if (!manager || !context.element || disposedRef.current) return
+    const pendingScope = { scopeKey }
+    annotationPendingScopesRef.current.set(index, pendingScope)
+    const requestStudyId = study?.id
+    const isCurrent = () => {
+      if (
+        disposedRef.current
+        || currentStudyIdRef.current !== requestStudyId
+        || (cinePlayingRef.current && cineViewportRef.current === index)
+        || viewportElementsRef.current[viewportId(index)] !== context.element
+        || !context.element.isConnected
+        || renderingEngineRef.current?.getViewport(viewportId(index)) !== context.viewport
+      ) {
+        return false
       }
-      if (!disposedRef.current) lastObservedAnnotationSnapshotRef.current = createAnnotationHistorySnapshot()
-      console.log('[DicomViewer][Annotations] LOAD RESULT', { count: annotations.length })
-      context.viewport.render?.()
-      renderingEngineRef.current?.render()
-      console.log('[DicomViewer][Annotations] RESTORE RENDER')
+
+      const currentContext = getViewportContext(index)
+      return currentContext !== null
+        && currentContext.element === context.element
+        && currentContext.viewport === context.viewport
+        && currentContext.imagingInstanceId === context.imagingInstanceId
+        && currentContext.frameNumber === context.frameNumber
+        && currentContext.imageId === context.imageId
+    }
+
+    console.log('[DicomViewer][Annotations] LOAD START', {
+      imagingInstanceId: context.imagingInstanceId,
+      frameNumber: context.frameNumber,
+    })
+    try {
+      const annotations = await manager.loadVisible(index, {
+        instanceId: context.imagingInstanceId,
+        frameNumber: context.frameNumber,
+        cinePlaying: false,
+        isCurrent,
+        load: (signal) => loadInstanceAnnotations
+          ? loadInstanceAnnotations(context.imagingInstanceId, context.frameNumber, signal)
+          : imagingService.getImagingAnnotations(context.imagingInstanceId, context.frameNumber, signal),
+      })
+      if (!annotations) return
+
+      const restored = applyAnnotationsIfCurrent(annotations, isCurrent, (visibleAnnotations) => {
+        const annotationState = getAnnotationState()
+        const localUids = new Set(annotationState?.getAllAnnotations().map((item: any) => item.annotationUID) ?? [])
+        restoringAnnotationsRef.current = true
+        try {
+          visibleAnnotations.forEach((stored: ImagingAnnotation) => {
+            try {
+              if (!persistedToolNames.has(stored.toolName)) return
+              annotationIdsByUidRef.current.set(stored.annotationUid, stored.id)
+              persistedAnnotationUidsRef.current.add(stored.annotationUid)
+              if (localUids.has(stored.annotationUid)) return
+              const geometry = parseAnnotationGeometry(stored.geometry)
+              console.log('[DicomViewer][Annotations] RESTORE SOURCE', {
+                id: stored.id,
+                annotationUid: stored.annotationUid,
+                toolName: stored.toolName,
+                imagingInstanceId: stored.imagingInstanceId,
+                frameNumber: stored.frameNumber,
+                geometryKeys: Object.keys(geometry),
+                dataKeys: Object.keys(geometry.data ?? {}),
+                metadataKeys: Object.keys(geometry.metadata ?? {}),
+              })
+              const restoredAnnotation = {
+                annotationUID: stored.annotationUid,
+                metadata: {
+                  toolName: stored.toolName,
+                  FrameOfReferenceUID: context.frameOfReferenceUID,
+                  referencedImageId: context.imageId,
+                  viewPlaneNormal: context.viewPlaneNormal,
+                  viewUp: context.viewUp,
+                },
+                data: {
+                  ...geometry.data,
+                  handles: {
+                    ...(geometry.data.handles as Record<string, unknown>),
+                    activeHandleIndex: null,
+                  },
+                  ...(stored.label !== null && stored.label !== undefined ? { label: stored.label } : {}),
+                },
+                highlighted: false,
+                isLocked: readOnly && !isSideMarkerToolName(stored.toolName),
+                isVisible: true,
+                invalidated: true,
+                isSelected: false,
+              }
+              console.log('[DicomViewer][Annotations] RESTORE OBJECT', getAnnotationDiagnostics(restoredAnnotation))
+              annotationState?.addAnnotation(restoredAnnotation, context.element)
+              const foundAfterAdd = !!annotationState?.getAnnotation(stored.annotationUid)
+              console.log('[DicomViewer][Annotations] RESTORE ADDED', {
+                annotationUid: stored.annotationUid,
+                foundAfterAdd,
+                viewportId: context.viewport.id,
+                currentImageId: context.imageId,
+              })
+            } catch (error) {
+              console.error('[DicomViewer][Annotations] RESTORE FAILED', {
+                annotationUid: stored.annotationUid,
+                toolName: stored.toolName,
+                error,
+              })
+            }
+          })
+        } finally {
+          restoringAnnotationsRef.current = false
+        }
+        if (!disposedRef.current) lastObservedAnnotationSnapshotRef.current = createAnnotationHistorySnapshot()
+        console.log('[DicomViewer][Annotations] LOAD RESULT', { count: visibleAnnotations.length })
+        context.viewport.render?.()
+        renderingEngineRef.current?.render()
+        console.log('[DicomViewer][Annotations] RESTORE RENDER')
+      })
+      if (restored) annotationAppliedScopesRef.current.set(index, scopeKey)
     } catch (error) {
-      annotationLoadKeysRef.current.delete(loadKey)
-      console.error('[DicomViewer][Annotations] LOAD FAILED', { imagingInstanceId: context.imagingInstanceId, frameNumber: context.frameNumber, error })
+      if (shouldReportAnnotationLoadFailure(error, isCurrent)) {
+        console.error('[DicomViewer][Annotations] LOAD FAILED', {
+          imagingInstanceId: context.imagingInstanceId,
+          frameNumber: context.frameNumber,
+          error,
+        })
+      }
+    } finally {
+      if (annotationPendingScopesRef.current.get(index) === pendingScope) {
+        annotationPendingScopesRef.current.delete(index)
+      }
     }
   }
 
@@ -1192,14 +1629,16 @@ const DicomViewer = ({
     const annotationUid = item.annotation.annotationUID
     if (!annotationUid || persistedAnnotationUidsRef.current.has(annotationUid)) return
     if (!item.imagingInstanceId) throw new Error(`Missing persistence context for annotation ${annotationUid}`)
-    const created = await imagingService.createImagingAnnotation({
+    const request: CreateImagingAnnotationRequest = {
       imagingInstanceId: item.imagingInstanceId,
       frameNumber: item.frameNumber,
       annotationUid,
       toolName: item.annotation.metadata?.toolName ?? '',
       geometry: serializeAnnotationGeometry(item.annotation),
       label: typeof item.annotation.data?.label === 'string' ? item.annotation.data.label : null,
-    })
+    }
+    const created = await imagingService.createImagingAnnotation(request)
+    invalidateAnnotationPayload(request.imagingInstanceId, request.frameNumber)
     annotationIdsByUidRef.current.set(annotationUid, created.id)
     persistedAnnotationUidsRef.current.add(annotationUid)
     return created.id
@@ -1224,7 +1663,10 @@ const DicomViewer = ({
         await annotationUpdatePromisesRef.current.get(annotationUid)
         if (beforeItem && !afterItem) {
           const annotationId = annotationIdsByUidRef.current.get(annotationUid) ?? beforeItem.annotationId
-          if (annotationId) await imagingService.deleteImagingAnnotation(annotationId)
+          if (annotationId) {
+            await imagingService.deleteImagingAnnotation(annotationId)
+            invalidateAnnotationPayload(beforeItem.imagingInstanceId, beforeItem.frameNumber)
+          }
           annotationIdsByUidRef.current.delete(annotationUid)
           persistedAnnotationUidsRef.current.delete(annotationUid)
           if (annotationId) completedOperations.push({ operation: 'DELETE', before: beforeItem, annotationId })
@@ -1242,6 +1684,7 @@ const DicomViewer = ({
               geometry: serializeAnnotationGeometry(afterItem.annotation),
               label: typeof afterLabel === 'string' ? afterLabel : null,
             })
+            invalidateAnnotationPayload(afterItem.imagingInstanceId, afterItem.frameNumber)
             completedOperations.push({ operation: 'PUT', before: beforeItem, after: afterItem, annotationId })
           }
         }
@@ -1254,6 +1697,7 @@ const DicomViewer = ({
               await createAnnotationFromHistory(completed.before)
             } else if (completed.operation === 'POST' && completed.annotationId && completed.after?.annotation.annotationUID) {
               await imagingService.deleteImagingAnnotation(completed.annotationId)
+              invalidateAnnotationPayload(completed.after.imagingInstanceId, completed.after.frameNumber)
               annotationIdsByUidRef.current.delete(completed.after.annotation.annotationUID)
               persistedAnnotationUidsRef.current.delete(completed.after.annotation.annotationUID)
             } else if (completed.operation === 'PUT' && completed.annotationId && completed.before) {
@@ -1261,6 +1705,7 @@ const DicomViewer = ({
                 geometry: serializeAnnotationGeometry(completed.before.annotation),
                 label: typeof completed.before.annotation.data?.label === 'string' ? completed.before.annotation.data.label : null,
               })
+              invalidateAnnotationPayload(completed.before.imagingInstanceId, completed.before.frameNumber)
             }
           } catch (compensationError) {
             console.error('[DicomViewer][Annotations] HISTORY COMPENSATION FAILED', { annotationUid, operation: completed.operation, error: compensationError })
@@ -1350,7 +1795,9 @@ const DicomViewer = ({
             const annotationUid = annotation.annotationUID
             const annotationId = annotationIdsByUidRef.current.get(annotationUid)
             if (!annotationId) continue
+            const context = findAnnotationViewport(annotation)
             await deleteMarkerAnnotation(annotationId)
+            if (context) invalidateAnnotationPayload(context.imagingInstanceId, context.frameNumber)
             annotationState.removeAnnotation(annotationUid)
             annotationIdsByUidRef.current.delete(annotationUid)
             persistedAnnotationUidsRef.current.delete(annotationUid)
@@ -1533,24 +1980,122 @@ const DicomViewer = ({
     })
   }
 
-  const handlePrevious = () => {
-    if (activeState.instanceIndex <= 0) {
-      return
-    }
+  const navigateToInstance = async (targetIndex: number) => {
+    const index = activeViewportIndex
+    const state = viewportStates[index]
+    const parentScope = activeLoadScopeRef.current
+    if (
+      !state ||
+      state.status !== 'ready' ||
+      disposedRef.current ||
+      !parentScope?.isCurrent()
+    ) return
+
+    const assignedSeries = series[viewportAssignments[index] ?? selectedSeriesIndex]
+    const targetInstances = index === 0 && !assignedSeries
+      ? instances
+      : assignedSeries?.instances.filter((item) => item.storageStatus === 'LocalAndS3') ?? []
+    const targetInstance = targetInstances[targetIndex]
+    if (!targetInstance) return
+
     stopCine()
-    const nextIndex = activeState.instanceIndex - 1
-    updateState(activeViewportIndex, { instanceIndex: nextIndex, currentFrameIndex: 0 })
-    if (activeViewportIndex === 0) onCurrentIndexChange?.(nextIndex)
+    navigationControllersRef.current.get(index)?.abort()
+    const navigationGeneration = ++viewportNavigationGenerationRef.current[index]
+    const loadGeneration = viewportGenerationRef.current[index]
+    const context = createChildLoadScope(
+      parentScope,
+      () =>
+        navigationGeneration === viewportNavigationGenerationRef.current[index] &&
+        loadGeneration === viewportGenerationRef.current[index],
+    )
+    navigationControllersRef.current.set(index, context.controller)
+    const isCancelled = () =>
+      !context.isCurrent() || context.signal.aborted || disposedRef.current
+
+    updateState(index, {
+      status: 'loading',
+      errorMessage: '',
+      instanceIndex: targetIndex,
+      currentFrameIndex: 0,
+    })
+
+    try {
+      const { loader } = await ensureCornerstoneReady()
+      if (isCancelled()) return
+      const imageIds = await loadImageIds(
+        loader,
+        targetInstances,
+        targetIndex,
+        'foreground',
+        context,
+      )
+      if (isCancelled()) return
+
+      const targetImageId = imageIds[targetIndex]
+      const frameCount = await getFrameCount(loader, targetInstance.id, targetImageId, context)
+      if (isCancelled()) return
+
+      const frameImageIds = frameCount > 1
+        ? Array.from({ length: frameCount }, (_, frame) => `${targetImageId}&frame=${frame + 1}`)
+        : []
+      const viewport = renderingEngineRef.current?.getViewport(viewportId(index))
+      if (!viewport) return
+
+      const currentStackIndices = viewportStackInstanceIndicesRef.current[index]
+      const currentStackIndex = currentStackIndices.indexOf(targetIndex)
+      if (frameCount > 1 || currentStackIndex < 0) {
+        const stackImageIds = frameImageIds.length ? frameImageIds : imageIds
+        const stackSet = await setViewportStack(
+          viewportId(index),
+          viewport,
+          stackImageIds,
+          frameImageIds.length ? 0 : targetIndex,
+          isCancelled,
+        )
+        if (!stackSet || isCancelled()) return
+        viewportStackInstanceIndicesRef.current[index] = frameImageIds.length
+          ? [targetIndex]
+          : Array.from({ length: targetIndex + 1 }, (_, stackIndex) => stackIndex)
+      }
+
+      if (isCancelled()) return
+      updateState(index, {
+        status: 'ready',
+        errorMessage: '',
+        instanceIndex: targetIndex,
+        numberOfFrames: frameCount,
+        isMultiFrame: frameCount > 1,
+        frameImageIds,
+        currentFrameIndex: 0,
+      })
+      if (index === 0) onCurrentIndexChange?.(targetIndex)
+    } catch (error) {
+      if (isCancelled() || isDicomDownloadCancellation(error)) return
+      console.warn('[DicomViewer] instance navigation failed', {
+        instanceId: targetInstance.id,
+        error,
+      })
+      updateState(index, {
+        status: 'error',
+        errorMessage: t('imaging.unableToLoadImage'),
+      })
+    } finally {
+      context.controller.abort()
+      context.cleanup()
+      if (navigationControllersRef.current.get(index) === context.controller) {
+        navigationControllersRef.current.delete(index)
+      }
+    }
+  }
+
+  const handlePrevious = () => {
+    if (activeState.status !== 'ready' || activeState.instanceIndex <= 0) return
+    void trackViewerTask(navigateToInstance(activeState.instanceIndex - 1))
   }
 
   const handleNext = () => {
-    if (activeState.instanceIndex >= activeInstances.length - 1) {
-      return
-    }
-    stopCine()
-    const nextIndex = activeState.instanceIndex + 1
-    updateState(activeViewportIndex, { instanceIndex: nextIndex, currentFrameIndex: 0 })
-    if (activeViewportIndex === 0) onCurrentIndexChange?.(nextIndex)
+    if (activeState.status !== 'ready' || activeState.instanceIndex >= activeInstances.length - 1) return
+    void trackViewerTask(navigateToInstance(activeState.instanceIndex + 1))
   }
 
   const handlePreviousFrame = () => {
@@ -1718,7 +2263,25 @@ const DicomViewer = ({
         <aside className="order-2 flex max-h-40 min-h-0 flex-col border-b border-slate-800 bg-black lg:order-1 lg:max-h-none lg:border-b-0 lg:border-r" style={{ backgroundColor: '#000000' }}>
           <div className="flex items-center justify-between border-b border-slate-800 px-3 py-2"><span className="text-xs font-semibold uppercase tracking-wide text-slate-300">Series</span><span className="text-[10px] text-slate-500">{series.length}</span></div>
           <div className="flex gap-2 overflow-x-auto p-2 lg:flex-col lg:overflow-y-auto">
-            {series.map((targetSeries, index) => <button key={targetSeries.id} type="button" onClick={() => { stopCine(); viewportGenerationRef.current[activeViewportIndex] += 1; setViewportAssignments((current) => current.map((value, viewportIndex) => viewportIndex === activeViewportIndex ? index : value)); if (activeViewportIndex === 0) onSeriesChange?.(index) }} aria-pressed={activeSeriesIndex === index} className={`flex min-w-[100px] shrink-0 flex-col gap-1 rounded border bg-slate-900 p-1 text-left transition lg:min-w-0 ${selectedSeriesIndex === index ? 'border-violet-500 ring-1 ring-violet-500/40' : 'border-slate-800 hover:border-violet-400'}`}>
+            {series.map((targetSeries, index) => <button
+              key={targetSeries.id}
+              type="button"
+              onClick={() => {
+                if ((viewportAssignments[activeViewportIndex] ?? selectedSeriesIndex) === index) return
+                stopCine()
+                abortActiveLoadScope()
+                viewportGenerationRef.current[activeViewportIndex] += 1
+                viewportNavigationGenerationRef.current[activeViewportIndex] += 1
+                thumbnailGenerationRef.current += 1
+                thumbnailLoadsEnabledRef.current = false
+                setViewportAssignments((current) => current.map((value, viewportIndex) => viewportIndex === activeViewportIndex ? index : value))
+                if (activeViewportIndex === 0) onSeriesChange?.(index)
+              }}
+              onMouseEnter={() => void trackViewerTask(loadSeriesThumbnail(targetSeries))}
+              onFocus={() => void trackViewerTask(loadSeriesThumbnail(targetSeries))}
+              aria-pressed={activeSeriesIndex === index}
+              className={`flex min-w-[100px] shrink-0 flex-col gap-1 rounded border bg-slate-900 p-1 text-left transition lg:min-w-0 ${selectedSeriesIndex === index ? 'border-violet-500 ring-1 ring-violet-500/40' : 'border-slate-800 hover:border-violet-400'}`}
+            >
               <div ref={(element) => registerThumbnailElement(`thumbnail-${targetSeries.id}`, element)} className="relative aspect-[4/3] w-full overflow-hidden rounded bg-black" aria-label={t('imaging.seriesX', { number: targetSeries.seriesNumber ?? index + 1 })}>
                 {thumbnailStates[targetSeries.id] === 'loading' && <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-1 bg-slate-950/90 p-2 text-center text-[10px] text-slate-400"><Loader2 className="h-4 w-4 animate-spin text-slate-500" />טוען תצוגה מקדימה</div>}
                 {(thumbnailStates[targetSeries.id] === 'unavailable' || thumbnailStates[targetSeries.id] === 'error' || !thumbnailStates[targetSeries.id]) && <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-1 bg-slate-950/95 p-2 text-center text-[10px] text-slate-400"><FileImage className="h-5 w-5 text-slate-500" />תצוגה מקדימה לא זמינה</div>}
@@ -1736,14 +2299,23 @@ const DicomViewer = ({
                 {showMetadata && <div className="pointer-events-none absolute left-3 top-3 z-10 max-w-[90%] rounded bg-black/65 px-2 py-1 text-[11px] leading-4 text-white"><div>{study?.accessionNumber || t('imaging.study')}</div><div>{series[viewportStates[index]?.seriesIndex ?? viewportAssignments[index] ?? 0]?.seriesDescription || t('imaging.seriesX', { number: (viewportStates[index]?.seriesIndex ?? viewportAssignments[index] ?? 0) + 1 })}</div><div>{t('imaging.instance')} {(viewportStates[index]?.instanceIndex ?? 0) + 1}</div></div>}
                 {viewportStates[index]?.status === 'loading' && <div className="absolute inset-0 z-10 flex items-center justify-center bg-slate-100/80 text-sm text-slate-600">{t('imaging.loadingImage')}</div>}
                 {viewportStates[index]?.status === 'error' && <div className="absolute inset-0 z-10 flex items-center justify-center bg-red-50/90 p-4 text-center text-sm text-red-700">{viewportStates[index]?.errorMessage || t('imaging.unableToLoadImage')}</div>}
-                {index > 0 && series.length > 0 && <select value={viewportAssignments[index] ?? selectedSeriesIndex} onChange={(event) => { stopCine(); viewportGenerationRef.current[index] += 1; setViewportAssignments((current) => { const next = [...current]; next[index] = Number(event.target.value); return next }) }} onClick={(event) => event.stopPropagation()} className="absolute bottom-2 left-2 z-10 max-w-[calc(100%-1rem)] rounded border border-white/40 bg-black/70 px-2 py-1 text-xs text-white" aria-label={t('imaging.assignSeries')}>{series.map((targetSeries, seriesIndex) => <option key={targetSeries.id} value={seriesIndex}>{targetSeries.seriesDescription || t('imaging.seriesX', { number: seriesIndex + 1 })}</option>)}</select>}
+                {index > 0 && series.length > 0 && <select value={viewportAssignments[index] ?? selectedSeriesIndex} onChange={(event) => {
+                  stopCine()
+                  abortActiveLoadScope()
+                  viewportGenerationRef.current[index] += 1
+                  viewportNavigationGenerationRef.current[index] += 1
+                  thumbnailGenerationRef.current += 1
+                  thumbnailLoadsEnabledRef.current = false
+                  const seriesIndex = Number(event.target.value)
+                  setViewportAssignments((current) => { const next = [...current]; next[index] = seriesIndex; return next })
+                }} onClick={(event) => event.stopPropagation()} className="absolute bottom-2 left-2 z-10 max-w-[calc(100%-1rem)] rounded border border-white/40 bg-black/70 px-2 py-1 text-xs text-white" aria-label={t('imaging.assignSeries')}>{series.map((targetSeries, seriesIndex) => <option key={targetSeries.id} value={seriesIndex}>{targetSeries.seriesDescription || t('imaging.seriesX', { number: seriesIndex + 1 })}</option>)}</select>}
               </div>)}
             </div>
           </div>
           <div className="flex min-h-14 flex-wrap items-center gap-2 border-t border-slate-800 bg-black px-3 py-2 text-white" style={{ backgroundColor: '#000000' }}>
-            <button type="button" onClick={handlePrevious} disabled={activeState.instanceIndex <= 0} title={t('imaging.previous')} className="inline-flex h-8 w-8 items-center justify-center rounded border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800 hover:text-white disabled:opacity-40"><ChevronLeft size={15} /></button>
+            <button type="button" onClick={handlePrevious} disabled={activeState.status !== 'ready' || activeState.instanceIndex <= 0} title={t('imaging.previous')} className="inline-flex h-8 w-8 items-center justify-center rounded border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800 hover:text-white disabled:opacity-40"><ChevronLeft size={15} /></button>
             <span className="min-w-20 text-center text-xs text-slate-400">{instanceIndex} / {totalInstances}</span>
-            <button type="button" onClick={handleNext} disabled={activeState.instanceIndex >= activeInstances.length - 1} title={t('imaging.next')} className="inline-flex h-8 w-8 items-center justify-center rounded border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800 hover:text-white disabled:opacity-40"><ChevronRight size={15} /></button>
+            <button type="button" onClick={handleNext} disabled={activeState.status !== 'ready' || activeState.instanceIndex >= activeInstances.length - 1} title={t('imaging.next')} className="inline-flex h-8 w-8 items-center justify-center rounded border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800 hover:text-white disabled:opacity-40"><ChevronRight size={15} /></button>
             {isMultiFrame && numberOfFrames > 1 && <><button type="button" onClick={handlePreviousFrame} disabled={currentFrameIndex === 0} title={t('imaging.previousFrame')} className="inline-flex h-8 w-8 items-center justify-center rounded border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800 hover:text-white disabled:opacity-40"><ChevronLeft size={13} /></button><button type="button" onClick={cinePlaying ? handlePauseCine : handlePlayCine} title={cinePlaying ? t('imaging.pause') : t('imaging.play')} className="inline-flex h-8 w-8 items-center justify-center rounded border border-violet-500 bg-violet-600 text-white">{cinePlaying ? <span className="text-xs">||</span> : <span className="text-xs">â–¶</span>}</button><button type="button" onClick={handleNextFrame} disabled={currentFrameIndex >= numberOfFrames - 1} title={t('imaging.nextFrame')} className="inline-flex h-8 w-8 items-center justify-center rounded border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800 hover:text-white disabled:opacity-40"><ChevronRight size={13} /></button><span className="text-xs text-slate-400">{currentFrameIndex + 1} / {numberOfFrames}</span><input type="range" min="0" max={numberOfFrames - 1} value={currentFrameIndex} onChange={(event) => { stopCine(); updateState(activeViewportIndex, { currentFrameIndex: Number(event.target.value) }) }} aria-label={t('imaging.frame')} className="min-w-[120px] flex-1 accent-violet-500" /><label className="flex items-center gap-1 text-[10px] text-slate-500">FPS<select value={cineFps} onChange={(event) => setCineFps(Number(event.target.value))} className="rounded border border-slate-700 bg-slate-900 px-1 py-1 text-xs text-white">{[5, 10, 15, 20, 25, 30].map((fps) => <option key={fps} value={fps}>{fps}</option>)}</select></label></>}
           </div>
         </main>

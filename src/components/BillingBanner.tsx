@@ -7,11 +7,14 @@ export default function BillingBanner() {
   const navigate = useNavigate();
   const { tenant, daysLeft } = useTenant();
   const { t, i18n } = useTranslation();
+  const isRtl = i18n.language.startsWith("he") || i18n.language.startsWith("ar");
 
   if (!tenant) return null;
 
   const rawPlanName = tenant.plan.trim();
-  const planName = i18n.language.startsWith("en")
+  const planName = rawPlanName.toLowerCase().replace(/[\s_-]/g, "") === "usimaging"
+    ? t("billing.clinicPlans.usImaging")
+    : i18n.language.startsWith("en")
     ? `${rawPlanName.charAt(0).toUpperCase()}${rawPlanName.slice(1).toLowerCase()}`
     : rawPlanName.toUpperCase();
 
@@ -23,6 +26,7 @@ export default function BillingBanner() {
   if (tenant.subscriptionStatus === "Active") {
     return (
       <div
+        dir={isRtl ? "rtl" : "ltr"}
         className={`px-4 py-2 rounded-xl mb-4 border ${
           isCanceling
             ? "bg-amber-50 border-amber-200 text-amber-800"

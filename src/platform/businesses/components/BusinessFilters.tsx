@@ -54,6 +54,7 @@ export default function BusinessFilters({
           { value: 'all', label: 'All Plans' },
           { value: 'Starter', label: 'Starter' },
           { value: 'Growth', label: 'Growth' },
+          { value: 'US Imaging', label: 'US Imaging' },
           { value: 'Enterprise', label: 'Enterprise' },
         ]}
       />

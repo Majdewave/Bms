@@ -25,7 +25,7 @@ export default function BillingPage() {
   const [clinicPlanError, setClinicPlanError] = useState<string | null>(null)
   const [clinicPlanNotice, setClinicPlanNotice] = useState<string | null>(null)
   const { t, i18n } = useTranslation()
-  const isRTL = i18n.language === 'he'
+  const isRTL = i18n.language.startsWith('he') || i18n.language.startsWith('ar')
   const isClinicTenant = tenant?.productType?.toLowerCase() === 'clinic'
 
   const [billingCycle, setBillingCycle] = useState<'Monthly' | 'Yearly'>('Monthly')
@@ -64,20 +64,21 @@ const handleUpgrade = async (planType: PlanType) => {
   }
 }
 
-const handleClinicPlanChange = async (planType: PlanType.Basic | PlanType.Enterprise) => {
+const handleClinicPlanChange = async (planType: PlanType.Basic | PlanType.USImaging | PlanType.Enterprise) => {
   try {
     setIsLoadingCheckout(true)
     setClinicPlanError(null)
     setClinicPlanNotice(null)
 
     const result = await changePlan(planType, 'Monthly')
+    const selectedPlanName = PlanType[planType]
     if (result.effectiveImmediately) {
-      setClinicPlanOverride(result.newPlan ?? (planType === PlanType.Basic ? 'Basic' : 'Enterprise'))
+      setClinicPlanOverride(result.newPlan ?? selectedPlanName)
       setClinicScheduledPlanOverride(null)
       setClinicScheduledDateOverride(null)
       setClinicPlanNotice(t('billing.clinicPlans.changeComplete'))
     } else {
-      setClinicScheduledPlanOverride(result.scheduledPlan ?? (planType === PlanType.Basic ? 'Basic' : 'Enterprise'))
+      setClinicScheduledPlanOverride(result.scheduledPlan ?? selectedPlanName)
       setClinicScheduledDateOverride(result.scheduledDate ?? null)
       setClinicPlanNotice(t('billing.clinicPlans.changeScheduled'))
     }

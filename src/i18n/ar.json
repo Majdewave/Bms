@@ -833,6 +833,7 @@
       "title": "خطط اشتراك العيادة",
       "basic": "أساسي",
       "pro": "برو",
+      "usImaging": "تصوير بالموجات فوق الصوتية",
       "enterprise": "المؤسسات",
       "perMonth": "/ شهريًا",
       "available": "جاهز للشراء",
@@ -844,6 +845,7 @@
       "scheduled": "مجدول",
       "effectiveDate": "يسري في: {{date}}",
       "switchToBasic": "التبديل إلى Basic",
+      "changeToUSImaging": "التغيير إلى التصوير بالموجات فوق الصوتية",
       "changeToEnterprise": "التغيير إلى Enterprise",
       "prorationWarning": "ستتم الترقية فورًا. قد يفرض Stripe رسومًا نسبية.",
       "changeComplete": "تم تحديث خطتك.",
@@ -863,7 +865,10 @@
         "medicalImaging": "التصوير الطبي / DICOM",
         "dentalModule": "وحدة طب الأسنان",
         "advancedClinicCapabilities": "قدرات متقدمة للعيادة",
-        "prioritySupport": "دعم ذو أولوية"
+        "prioritySupport": "دعم ذو أولوية",
+        "completeInterpretationWorkflow": "سير عمل كامل للتفسير",
+        "ultrasoundInstallation": "تركيب أجهزة الموجات فوق الصوتية بواسطة فريق CLIENTA",
+        "ultrasoundAndXrayInstallation": "تركيب أجهزة الموجات فوق الصوتية والأشعة السينية بواسطة فريق CLIENTA"
       }
     }
   },
@@ -1918,10 +1923,10 @@
     "drugsDesc": "تفعيل قاعدة بيانات الأدوية والميزات المرتبطة بها",
     "medicalImaging": "التصوير الطبي",
     "medicalImagingDesc": "تفعيل وحدة التصوير الطبي.",
-    "medicalImagingPlanUnavailable": "التصوير الطبي متاح فقط في الخطط التجريبية وخطة Enterprise النشطة.",
+    "medicalImagingPlanUnavailable": "التصوير الطبي متاح في الخطط التجريبية وUS Imaging وEnterprise النشطة.",
     "attendance": "إدارة الحضور",
     "attendanceDesc": "تفعيل إدارة حضور الموظفين والفنيين بواسطة المدير.",
-    "attendancePlanUnavailable": "إدارة الحضور متاحة في الخطط التجريبية وخطة Enterprise المؤهلة."
+    "attendancePlanUnavailable": "إدارة الحضور متاحة في الخطط التجريبية وUS Imaging وEnterprise المؤهلة."
   },
   "services": {
     "title": "الخدمات التجارية",

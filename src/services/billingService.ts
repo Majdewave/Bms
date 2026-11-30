@@ -6,6 +6,7 @@ export enum PlanType {
   Basic = 1,
   Pro = 2,
   Enterprise = 3,
+  USImaging = 4,
 }
 
 export const createBillingPortal = async () => {

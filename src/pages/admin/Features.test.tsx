@@ -62,7 +62,7 @@ describe('Medical Imaging feature toggle entitlement', () => {
   it('disables the toggle and masks a stale enabled flag for an unentitled plan', async () => {
     render(<AdminFeatures />)
 
-    expect(await screen.findByText('Medical Imaging is available on active Trial and Enterprise plans.')).toBeInTheDocument()
+    expect(await screen.findByText('Medical Imaging is available on active Trial, US Imaging, and Enterprise plans.')).toBeInTheDocument()
     const switches = await screen.findAllByRole('switch')
     expect(switches[switches.length - 2]).toBeDisabled()
     expect(switches[switches.length - 2]).toHaveAttribute('aria-checked', 'false')
@@ -80,7 +80,7 @@ describe('Medical Imaging feature toggle entitlement', () => {
   it('locks attendance for an ineligible plan and enables it when entitled', async () => {
     render(<AdminFeatures />)
 
-    expect(await screen.findByText('Attendance management is available on eligible Trial and Enterprise plans.')).toBeInTheDocument()
+    expect(await screen.findByText('Attendance management is available on eligible Trial, US Imaging, and Enterprise plans.')).toBeInTheDocument()
     let switches = await screen.findAllByRole('switch')
     expect(switches[switches.length - 1]).toBeDisabled()
     expect(switches[switches.length - 1]).toHaveAttribute('aria-checked', 'false')

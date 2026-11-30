@@ -821,6 +821,7 @@
       "title": "מסלולי מנוי למרפאה",
       "basic": "בסיסי",
       "pro": "פרו",
+      "usImaging": "דימות אולטרסאונד",
       "enterprise": "אנטרפרייז",
       "perMonth": "לחודש",
       "available": "מוכן לרכישה",
@@ -832,6 +833,7 @@
       "scheduled": "מתוכנן",
       "effectiveDate": "ייכנס לתוקף: {{date}}",
       "switchToBasic": "מעבר ל־Basic",
+      "changeToUSImaging": "מעבר לדימות אולטרסאונד",
       "changeToEnterprise": "מעבר ל־Enterprise",
       "prorationWarning": "השדרוג ייכנס לתוקף מיד. Stripe עשויה לחייב סכום יחסי.",
       "changeComplete": "המסלול עודכן.",
@@ -851,7 +853,10 @@
         "medicalImaging": "דימות רפואי / DICOM",
         "dentalModule": "מודול רפואת שיניים",
         "advancedClinicCapabilities": "יכולות מתקדמות למרפאה",
-        "prioritySupport": "תמיכה בעדיפות"
+        "prioritySupport": "תמיכה בעדיפות",
+        "completeInterpretationWorkflow": "תהליך פענוח מלא",
+        "ultrasoundInstallation": "חיבור מכשירי אולטרסאונד על ידי צוות ההתקנות של CLIENTA",
+        "ultrasoundAndXrayInstallation": "חיבור מכשירי אולטרסאונד ורנטגן על ידי צוות ההתקנות של CLIENTA"
       }
     },
     "features": {
@@ -1915,10 +1920,10 @@
     "visitSummariesDesc": "הצג את אפשרות סיכומי ביקור בפרופיל הלקוח",
     "medicalImaging": "דימות רפואי",
     "medicalImagingDesc": "הפעלת מודול הדימות הרפואי במערכת.",
-    "medicalImagingPlanUnavailable": "דימות רפואי זמין במסלולי ניסיון ו-Enterprise פעילים בלבד.",
+    "medicalImagingPlanUnavailable": "דימות רפואי זמין במסלולי ניסיון, US Imaging ו-Enterprise פעילים בלבד.",
     "attendance": "ניהול נוכחות",
     "attendanceDesc": "הפעלת ניהול נוכחות של אנשי צוות וטכנאים על ידי מנהלים.",
-    "attendancePlanUnavailable": "ניהול נוכחות זמין במסלולי ניסיון ו-Enterprise זכאים."
+    "attendancePlanUnavailable": "ניהול נוכחות זמין במסלולי ניסיון, US Imaging ו-Enterprise זכאים."
   },
   "services": {
     "title": "שירותים עסקיים",

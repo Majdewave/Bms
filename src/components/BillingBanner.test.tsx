@@ -29,6 +29,8 @@ vi.mock('react-i18next', () => ({
       }
       return key === 'billing.activePlan'
         ? templates[mocks.language].replace('{{plan}}', values?.plan ?? '')
+        : key === 'billing.clinicPlans.usImaging'
+          ? mocks.language === 'he' ? 'דימות אולטרסאונד' : mocks.language === 'ar' ? 'تصوير بالموجات فوق الصوتية' : 'US Imaging'
         : key
     },
     i18n: { language: mocks.language },
@@ -58,6 +60,26 @@ describe('BillingBanner', () => {
     render(<BillingBanner />)
 
     expect(screen.getByText('✅ Enterprise Plan Active')).toBeInTheDocument()
+  })
+
+  it('renders the localized US Imaging plan label', () => {
+    mocks.tenant.plan = 'USImaging'
+
+    render(<BillingBanner />)
+
+    expect(screen.getByText('✅ US Imaging Plan Active')).toBeInTheDocument()
+  })
+
+  it('localizes US Imaging labels in Hebrew and Arabic', () => {
+    mocks.tenant.plan = 'USImaging'
+    mocks.language = 'he'
+    const hebrew = render(<BillingBanner />)
+    expect(screen.getByText('✅ מסלול דימות אולטרסאונד פעיל')).toBeInTheDocument()
+
+    hebrew.unmount()
+    mocks.language = 'ar'
+    render(<BillingBanner />)
+    expect(screen.getByText('✅ خطة تصوير بالموجات فوق الصوتية مفعّلة')).toBeInTheDocument()
   })
 
   it('localizes the current plan in Hebrew and Arabic', () => {

@@ -1,11 +1,11 @@
 import { useTranslation } from 'react-i18next'
 import { PlanType } from '@/services/billingService'
 
-type ClinicPurchasablePlan = PlanType.Basic | PlanType.Enterprise
+type ClinicPurchasablePlan = PlanType.Basic | PlanType.USImaging | PlanType.Enterprise
 
 type ClinicPlan = {
   planType: PlanType
-  nameKey: 'basic' | 'pro' | 'enterprise'
+  nameKey: 'basic' | 'pro' | 'usImaging' | 'enterprise'
   price: string | null
   available: boolean
 }
@@ -13,7 +13,17 @@ type ClinicPlan = {
 const clinicPlans: ClinicPlan[] = [
   { planType: PlanType.Basic, nameKey: 'basic', price: '€86', available: true },
   { planType: PlanType.Pro, nameKey: 'pro', price: null, available: false },
-  { planType: PlanType.Enterprise, nameKey: 'enterprise', price: '€315', available: true },
+  { planType: PlanType.USImaging, nameKey: 'usImaging', price: '€262', available: true },
+  { planType: PlanType.Enterprise, nameKey: 'enterprise', price: '€330', available: true },
+]
+
+const enterpriseFeatures = [
+  'billing.clinicPlans.features.everythingPro',
+  'billing.clinicPlans.features.medicalImaging',
+  'billing.clinicPlans.features.dentalModule',
+  'billing.clinicPlans.features.advancedClinicCapabilities',
+  'billing.clinicPlans.features.prioritySupport',
+  'billing.clinicPlans.features.completeInterpretationWorkflow',
 ]
 
 const clinicPlanFeatures: Record<ClinicPlan['nameKey'], string[]> = {
@@ -30,12 +40,13 @@ const clinicPlanFeatures: Record<ClinicPlan['nameKey'], string[]> = {
     'billing.clinicPlans.features.advancedReports',
     'billing.clinicPlans.features.moreComingSoon',
   ],
+  usImaging: [
+    ...enterpriseFeatures,
+    'billing.clinicPlans.features.ultrasoundInstallation',
+  ],
   enterprise: [
-    'billing.clinicPlans.features.everythingPro',
-    'billing.clinicPlans.features.medicalImaging',
-    'billing.clinicPlans.features.dentalModule',
-    'billing.clinicPlans.features.advancedClinicCapabilities',
-    'billing.clinicPlans.features.prioritySupport',
+    ...enterpriseFeatures,
+    'billing.clinicPlans.features.ultrasoundAndXrayInstallation',
   ],
 }
 
@@ -76,7 +87,9 @@ export default function ClinicSubscriptionPlans({
                 {t(isPurchasable ? 'billing.clinicPlans.available' : 'billing.clinicPlans.comingSoon')}
               </span>
 
-              <h2 className="mt-5 text-2xl font-bold text-slate-900">{plan.nameKey.toUpperCase()}</h2>
+              <h2 className="mt-5 text-2xl font-bold text-slate-900">
+                {plan.nameKey === 'usImaging' ? t('billing.clinicPlans.usImaging') : plan.nameKey.toUpperCase()}
+              </h2>
 
               <div className="mt-4 min-h-16">
                 {plan.price ? (
@@ -108,7 +121,9 @@ export default function ClinicSubscriptionPlans({
                 onClick={() => {
                   if (
                     isPurchasable &&
-                    (plan.planType === PlanType.Basic || plan.planType === PlanType.Enterprise)
+                    (plan.planType === PlanType.Basic ||
+                      plan.planType === PlanType.USImaging ||
+                      plan.planType === PlanType.Enterprise)
                   ) {
                     onChoosePlan(plan.planType)
                   }

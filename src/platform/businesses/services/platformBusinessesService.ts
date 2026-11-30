@@ -99,6 +99,7 @@ const ensureString = (value: unknown, fallback = '') => (typeof value === 'strin
 
 const normalizePlan = (value: string): BusinessRecord['plan'] => {
   const normalized = value.toLowerCase()
+  if (normalized.includes('us imaging') || normalized.replace(/[\s_-]/g, '') === 'usimaging') return 'US Imaging'
   if (normalized.includes('enterprise') || normalized.includes('pro')) return 'Enterprise'
   if (normalized.includes('growth') || normalized.includes('basic')) return 'Growth'
   return 'Starter'

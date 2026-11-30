@@ -62,6 +62,7 @@ const emptyDetails: BusinessDetails = {
 const planClassMap: Record<string, string> = {
   Starter: 'platform-plan-badge-starter',
   Growth: 'platform-plan-badge-growth',
+  'US Imaging': 'platform-plan-badge-enterprise',
   Enterprise: 'platform-plan-badge-enterprise',
 }
 

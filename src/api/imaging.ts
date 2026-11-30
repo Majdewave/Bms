@@ -192,27 +192,40 @@ export const deleteInterpretationRequest = async (
   )
 }
 
-export const getInstanceFileBlob = async (instanceId: string): Promise<Blob> => {
+export const getInstanceFileBlob = async (
+  instanceId: string,
+  signal?: AbortSignal,
+): Promise<Blob> => {
   const response = await fetch(`${(import.meta as any).env.VITE_API_URL || ''}/api/imaging/instances/${instanceId}/file`, {
     method: 'GET',
     credentials: 'include',
+    signal,
     headers: {
       Authorization: `Bearer ${localStorage.getItem('token') || ''}`,
       'Accept-Language': localStorage.getItem('language') || 'en',
     },
   })
+  if (signal?.aborted) throw signal.reason
 
   if (!response.ok) {
     const text = await response.text()
+    if (signal?.aborted) throw signal.reason
     throw new Error(text || 'Failed to load imaging file')
   }
 
-  return response.blob()
+  const blob = await response.blob()
+  if (signal?.aborted) throw signal.reason
+  return blob
 }
 
-export const getImagingAnnotations = async (imagingInstanceId: string, frameNumber: number): Promise<ImagingAnnotation[]> => {
+export const getImagingAnnotations = async (
+  imagingInstanceId: string,
+  frameNumber: number,
+  signal?: AbortSignal,
+): Promise<ImagingAnnotation[]> => {
   return apiClient.get<ImagingAnnotation[]>(
-    `/api/imaging/instances/${imagingInstanceId}/annotations?frameNumber=${frameNumber}`
+    `/api/imaging/instances/${imagingInstanceId}/annotations?frameNumber=${frameNumber}`,
+    { signal },
   )
 }
 

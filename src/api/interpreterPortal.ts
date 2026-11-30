@@ -176,21 +176,25 @@ export function getInterpretationPdf(requestId: string, download = false) {
 
 export function getInstanceFile(
   requestId: string,
-  instanceId: string
+  instanceId: string,
+  signal?: AbortSignal,
 ) {
   return apiClient.getBlob(
-    `/api/interpreter/interpretation-requests/${requestId}/instances/${instanceId}/file`
+    `/api/interpreter/interpretation-requests/${requestId}/instances/${instanceId}/file`,
+    { signal },
   )
 }
 
 export function getInstanceAnnotations(
   requestId: string,
   instanceId: string,
-  frameNumber?: number
+  frameNumber?: number,
+  signal?: AbortSignal,
 ) {
   const query = frameNumber === undefined ? '' : `?frameNumber=${frameNumber}`
   return apiClient.get<ImagingAnnotation[]>(
-    `/api/interpreter/interpretation-requests/${requestId}/instances/${instanceId}/annotations${query}`
+    `/api/interpreter/interpretation-requests/${requestId}/instances/${instanceId}/annotations${query}`,
+    { signal },
   )
 }
 

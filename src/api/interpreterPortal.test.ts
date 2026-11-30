@@ -14,7 +14,11 @@ vi.mock('@/lib/apiBaseUrl', () => ({
 }))
 
 import { ApiError } from './apiClient'
-import { getInterpretationRequests } from './interpreterPortal'
+import {
+  getInstanceAnnotations,
+  getInstanceFile,
+  getInterpretationRequests,
+} from './interpreterPortal'
 
 describe('getInterpretationRequests', () => {
   let fetchMock: ReturnType<typeof vi.fn>
@@ -33,6 +37,33 @@ describe('getInterpretationRequests', () => {
     fetchMock.mockResolvedValue(new Response(JSON.stringify([]), { status: 200 }))
 
     await expect(getInterpretationRequests()).resolves.toEqual([])
+  })
+
+  it('passes the Viewer cancellation signal through the authenticated file request', async () => {
+    const controller = new AbortController()
+    fetchMock.mockResolvedValue({
+      ok: true,
+      blob: async () => new Blob(['DICOM']),
+    })
+
+    await getInstanceFile('request-1', 'instance-1', controller.signal)
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://api.test/api/interpreter/interpretation-requests/request-1/instances/instance-1/file',
+      expect.objectContaining({ method: 'GET', signal: controller.signal }),
+    )
+  })
+
+  it('passes the Viewer cancellation signal through interpreter annotation requests', async () => {
+    const controller = new AbortController()
+    fetchMock.mockResolvedValue(new Response(JSON.stringify([]), { status: 200 }))
+
+    await getInstanceAnnotations('request-1', 'instance-1', 3, controller.signal)
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://api.test/api/interpreter/interpretation-requests/request-1/instances/instance-1/annotations?frameNumber=3',
+      expect.objectContaining({ method: 'GET', signal: controller.signal }),
+    )
   })
 
   it('returns an array response for the normal queue', async () => {

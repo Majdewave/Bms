@@ -9,7 +9,7 @@ export interface SubmittedDocuments {
   taxRegistration: SubmittedDocumentStatus
 }
 
-export type BusinessPlan = 'Starter' | 'Growth' | 'Enterprise'
+export type BusinessPlan = 'Starter' | 'Growth' | 'US Imaging' | 'Enterprise'
 
 export interface BusinessRecord {
   id: string

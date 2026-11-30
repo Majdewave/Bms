@@ -222,6 +222,8 @@ if (authToken && !isAuthRelatedEndpoint(url)) {
 
   const response = await fetch(`${BASE_URL}${url}`, fetchOptions)
 
+  if (fetchOptions.signal?.aborted) throw fetchOptions.signal.reason
+
 if (response.status === 401) {
   console.warn('401 Unauthorized for:', url);
   throw new ApiError('Unauthorized', 401);
@@ -231,12 +233,14 @@ if (response.status === 401) {
     throw new ApiError(`Request failed with status ${response.status}`, response.status)
   }
 
-  return await response.blob()
+  const blob = await response.blob()
+  if (fetchOptions.signal?.aborted) throw fetchOptions.signal.reason
+  return blob
 }
 
 export async function get<T>(
   url: string,
-  options: Pick<RequestOptions, 'suppressErrorLoggingForStatuses'> = {}
+  options: Pick<RequestOptions, 'suppressErrorLoggingForStatuses' | 'signal'> = {}
 ): Promise<T> {
   return request<T>(url, {
     method: 'GET',
@@ -244,9 +248,13 @@ export async function get<T>(
   })
 }
 
-export async function getBlob(url: string): Promise<Blob> {
+export async function getBlob(
+  url: string,
+  options: Pick<RequestOptions, 'signal'> = {},
+): Promise<Blob> {
   return requestBlob(url, {
     method: 'GET',
+    ...options,
   })
 }
 

@@ -826,6 +826,7 @@
       "title": "Clinic subscription plans",
       "basic": "BASIC",
       "pro": "PRO",
+      "usImaging": "US Imaging",
       "enterprise": "ENTERPRISE",
       "perMonth": "/ month",
       "available": "Ready to purchase",
@@ -837,6 +838,7 @@
       "scheduled": "Scheduled",
       "effectiveDate": "Effective: {{date}}",
       "switchToBasic": "Switch to Basic",
+      "changeToUSImaging": "Change to US Imaging",
       "changeToEnterprise": "Change to Enterprise",
       "prorationWarning": "Immediate upgrade. Stripe may charge a prorated amount.",
       "changeComplete": "Your plan has been updated.",
@@ -856,7 +858,10 @@
         "medicalImaging": "Medical Imaging / DICOM",
         "dentalModule": "Dental Module",
         "advancedClinicCapabilities": "Advanced Clinic Capabilities",
-        "prioritySupport": "Priority Support"
+        "prioritySupport": "Priority Support",
+        "completeInterpretationWorkflow": "Complete interpretation workflow",
+        "ultrasoundInstallation": "Ultrasound device integration installed by the CLIENTA team",
+        "ultrasoundAndXrayInstallation": "Ultrasound and X-ray device integration installed by the CLIENTA team"
       }
     },
     "features": {
@@ -1901,10 +1906,10 @@
     "visitSummariesDesc": "Show the visit summary button in client profiles",
     "medicalImaging": "Medical Imaging",
     "medicalImagingDesc": "Enable the Medical Imaging module.",
-    "medicalImagingPlanUnavailable": "Medical Imaging is available on active Trial and Enterprise plans.",
+    "medicalImagingPlanUnavailable": "Medical Imaging is available on active Trial, US Imaging, and Enterprise plans.",
     "attendance": "Attendance management",
     "attendanceDesc": "Enable manager-controlled staff and technician attendance.",
-    "attendancePlanUnavailable": "Attendance management is available on eligible Trial and Enterprise plans."
+    "attendancePlanUnavailable": "Attendance management is available on eligible Trial, US Imaging, and Enterprise plans."
   },
   "services": {
     "title": "Business Services",

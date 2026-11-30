@@ -546,9 +546,11 @@ export default function InterpreterCase() {
                     readOnly
                     canViewAnnotations
                     allowLocalAnnotations
-                    loadInstanceFile={(instanceId) => getInstanceFile(caseData.requestId, instanceId)}
-                    loadInstanceAnnotations={(instanceId, frameNumber) =>
-                      getInstanceAnnotations(caseData.requestId, instanceId, frameNumber)
+                    loadInstanceFile={(instanceId, signal) =>
+                      getInstanceFile(caseData.requestId, instanceId, signal)
+                    }
+                    loadInstanceAnnotations={(instanceId, frameNumber, signal) =>
+                      getInstanceAnnotations(caseData.requestId, instanceId, frameNumber, signal)
                     }
                     createMarkerAnnotation={(request) => createInstanceMarker(caseData.requestId, request.imagingInstanceId, request)}
                     updateMarkerAnnotation={(annotationId, request) => updateInstanceMarker(caseData.requestId, annotationId, request)}

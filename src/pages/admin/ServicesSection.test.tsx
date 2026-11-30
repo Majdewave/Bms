@@ -55,7 +55,7 @@ describe('Business Services Medical Imaging entitlement', () => {
       />,
     )
 
-    expect(await screen.findByText('Medical Imaging is available on active Trial and Enterprise plans.')).toBeInTheDocument()
+    expect(await screen.findByText('Medical Imaging is available on active Trial, US Imaging, and Enterprise plans.')).toBeInTheDocument()
     expect(screen.getByRole('combobox')).toBeDisabled()
   })
 })
