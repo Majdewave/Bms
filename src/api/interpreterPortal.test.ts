@@ -18,6 +18,7 @@ import {
   getInstanceAnnotations,
   getInstanceFile,
   getInterpretationRequests,
+  saveInterpretationReport,
 } from './interpreterPortal'
 
 describe('getInterpretationRequests', () => {
@@ -46,11 +47,17 @@ describe('getInterpretationRequests', () => {
       blob: async () => new Blob(['DICOM']),
     })
 
-    await getInstanceFile('request-1', 'instance-1', controller.signal)
+    await getInstanceFile('request-1', 'instance-1', controller.signal, 'opaque-viewer-token')
 
     expect(fetchMock).toHaveBeenCalledWith(
       'https://api.test/api/interpreter/interpretation-requests/request-1/instances/instance-1/file',
-      expect.objectContaining({ method: 'GET', signal: controller.signal }),
+      expect.objectContaining({
+        method: 'GET',
+        signal: controller.signal,
+        headers: expect.objectContaining({
+          'X-Clienta-Viewer-Session': 'opaque-viewer-token',
+        }),
+      }),
     )
   })
 
@@ -63,6 +70,34 @@ describe('getInterpretationRequests', () => {
     expect(fetchMock).toHaveBeenCalledWith(
       'https://api.test/api/interpreter/interpretation-requests/request-1/instances/instance-1/annotations?frameNumber=3',
       expect.objectContaining({ method: 'GET', signal: controller.signal }),
+    )
+    expect(fetchMock.mock.calls[0][1].headers).not.toHaveProperty('X-Clienta-Viewer-Session')
+  })
+
+  it('saves rich report content together with its explicit format', async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({
+      id: 'report-1',
+      content: '<table><tbody><tr><td>72</td></tr></tbody></table>',
+      contentFormat: 'Html',
+      createdAt: '2026-01-01T00:00:00Z',
+      updatedAt: null,
+    }), { status: 200 }))
+
+    await saveInterpretationReport(
+      'request-1',
+      '<table><tbody><tr><td>72</td></tr></tbody></table>',
+      'Html',
+    )
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://api.test/api/interpreter/interpretation-requests/request-1/report',
+      expect.objectContaining({
+        method: 'PUT',
+        body: JSON.stringify({
+          content: '<table><tbody><tr><td>72</td></tr></tbody></table>',
+          contentFormat: 'Html',
+        }),
+      }),
     )
   })
 

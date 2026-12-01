@@ -7,6 +7,10 @@ export class DicomDownloadCancelledError extends Error {
 
 export type DicomDownloadPriority = 'foreground' | 'background'
 
+export const maxConcurrentDicomDownloads = 8
+export const foregroundDicomDownloadWorkers = 3
+export const backgroundDicomDownloadWorkers = 6
+
 export interface DicomDownloadContext {
   signal: AbortSignal
   isCurrent: () => boolean

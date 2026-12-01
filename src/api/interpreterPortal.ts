@@ -85,9 +85,12 @@ export interface InterpreterSeries {
 export interface InterpreterReport {
   id: string
   content: string
+  contentFormat?: InterpretationContentFormat
   createdAt: string
   updatedAt: string | null
 }
+
+export type InterpretationContentFormat = 'PlainText' | 'Html'
 
 export interface InterpreterCase {
   requestId: string
@@ -115,6 +118,8 @@ export interface InterpreterCase {
   series: InterpreterSeries[]
   report: InterpreterReport | null
   hasFinalPdf: boolean
+  viewerSessionToken?: string | null
+  viewerSessionExpiresAt?: string | null
 }
 
 export interface InterpretationReportTemplate {
@@ -122,6 +127,7 @@ export interface InterpretationReportTemplate {
   name: string
   modality: string | null
   content: string
+  contentFormat?: InterpretationContentFormat
   createdAt: string
   updatedAt: string | null
 }
@@ -130,6 +136,7 @@ export interface SaveInterpretationReportTemplateRequest {
   name: string
   modality: string | null
   content: string
+  contentFormat?: InterpretationContentFormat
 }
 
 export async function getInterpretationRequests(): Promise<InterpreterRequestListItem[]> {
@@ -178,10 +185,16 @@ export function getInstanceFile(
   requestId: string,
   instanceId: string,
   signal?: AbortSignal,
+  viewerSessionToken?: string | null,
 ) {
   return apiClient.getBlob(
     `/api/interpreter/interpretation-requests/${requestId}/instances/${instanceId}/file`,
-    { signal },
+    {
+      signal,
+      ...(viewerSessionToken
+        ? { headers: { 'X-Clienta-Viewer-Session': viewerSessionToken } }
+        : {}),
+    },
   )
 }
 
@@ -228,11 +241,15 @@ export function deleteInstanceMarker(requestId: string, annotationId: string) {
 
 export function saveInterpretationReport(
   requestId: string,
-  content: string
+  content: string,
+  contentFormat?: InterpretationContentFormat
 ) {
   return apiClient.put<InterpreterReport>(
     `/api/interpreter/interpretation-requests/${requestId}/report`,
-    { content }
+    {
+      content,
+      ...(contentFormat ? { contentFormat } : {}),
+    }
   )
 }
 

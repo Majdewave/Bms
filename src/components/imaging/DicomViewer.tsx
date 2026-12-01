@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'react-toastify'
-import { ArrowUpRight, ChevronLeft, ChevronRight, Circle, Contrast, CornerUpRight, Crosshair, Eraser, FileImage, FlipHorizontal2, FlipVertical2, Hand, LayoutGrid, Loader2, Maximize, Minimize, Minus, MoveHorizontal, Plus, Redo2, RefreshCw, RectangleHorizontal, Ruler, RotateCcw, RotateCw, SunMedium, Trash2, Undo2, ZoomIn, ZoomOut } from 'lucide-react'
+import { ArrowUpRight, ChevronLeft, ChevronRight, Circle, Contrast, CornerUpRight, Crosshair, Eraser, FileImage, FlipHorizontal2, FlipVertical2, Hand, LayoutGrid, Loader2, Maximize, Minimize, Minus, MoveHorizontal, Pause, Play, Plus, Redo2, RefreshCw, RectangleHorizontal, Ruler, RotateCcw, RotateCw, Scan, SunMedium, Trash2, Undo2, ZoomIn, ZoomOut } from 'lucide-react'
 import { imagingService } from '@/api'
 import type {
   CanonicalAnnotationGeometry,
@@ -13,9 +13,12 @@ import type {
   UpdateImagingAnnotationRequest,
 } from '@/api/imaging'
 import {
+  backgroundDicomDownloadWorkers,
   DicomDownloadCancelledError,
   DicomDownloadQueue,
+  foregroundDicomDownloadWorkers,
   isDicomDownloadCancellation,
+  maxConcurrentDicomDownloads,
   reportDicomViewportLoadFailure,
   type DicomDownloadContext,
 } from './dicomDownloadQueue'
@@ -49,9 +52,6 @@ type SideMarkerLabel = typeof sideMarkerLabels[number]
 const sideMarkerToolNames = sideMarkerLabels.map((label) => `${label}Marker`)
 const persistedToolNames = new Set([...optionalToolNames.map((name) => name.replace('Tool', '')), ...sideMarkerToolNames])
 const isSideMarkerToolName = (toolName: string | undefined): boolean => !!toolName && sideMarkerToolNames.includes(toolName)
-const maxConcurrentDicomDownloads = 4
-const backgroundDicomDownloadWorkers = 3
-
 type ViewerLoadScope = DicomDownloadContext & { controller: AbortController }
 
 const createSideMarkerTools = (core: any, tools: any) => {
@@ -579,7 +579,7 @@ const DicomViewer = ({
     return queue.load(target.id, priority, context, {
       download: (signal) => loadInstanceFile
         ? loadInstanceFile(target.id, signal)
-        : imagingService.getInstanceFileBlob(target.id, signal),
+        : imagingService.getInstanceFileBlob(target.id, signal, study?.viewerSessionToken),
       prepare: async (blob, signal, isCurrent) => {
         if (signal.aborted || !isCurrent()) throw new DicomDownloadCancelledError()
         console.log('[DicomViewer][BLOB CHECK]', {
@@ -634,7 +634,7 @@ const DicomViewer = ({
         }
       }
     }
-    const workerCount = Math.min(backgroundDicomDownloadWorkers, lastIndex + 1)
+    const workerCount = Math.min(foregroundDicomDownloadWorkers, lastIndex + 1)
     await Promise.all(Array.from({ length: workerCount }, () => worker()))
     if (!context.isCurrent() || context.signal.aborted || disposedRef.current) {
       throw new DicomDownloadCancelledError()
@@ -2159,6 +2159,12 @@ const DicomViewer = ({
   ]
 
   const availableToolButtons = toolButtons.filter((tool) => !tool.optional || cornerstoneToolsModule?.[tool.optional])
+  const toolbarButtonSize = isFullscreen ? 'h-[34px] w-[34px]' : 'h-8 w-8'
+  const toolbarIconSize = isFullscreen ? 17 : 16
+  const toolbarButtonClass = `inline-flex ${toolbarButtonSize} shrink-0 items-center justify-center rounded-md border border-slate-700 bg-slate-900 text-slate-300 transition hover:border-slate-600 hover:bg-slate-800 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 disabled:cursor-not-allowed disabled:opacity-40`
+  const bottomControlButtonClass = `inline-flex ${isFullscreen ? 'h-10 w-10' : 'h-9 w-9'} shrink-0 items-center justify-center rounded-lg border border-slate-700 bg-slate-900 text-slate-300 transition hover:border-slate-600 hover:bg-slate-800 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 disabled:cursor-not-allowed disabled:opacity-40`
+  const bottomControlIconSize = isFullscreen ? 18 : 16
+  const toolbarGroupClass = 'flex shrink-0 items-center gap-1 border-e border-slate-700/70 pe-2'
   const activeSeriesIndex = viewportAssignments[activeViewportIndex] ?? selectedSeriesIndex
   const gridClass = layout === '1x1' ? 'grid-cols-1' : layout === '1x2' ? 'grid-cols-2' : 'grid-cols-2'
   const mainViewerGridClass = isAnnotationsExpanded
@@ -2194,70 +2200,70 @@ const DicomViewer = ({
 
   return (
     <div ref={fullscreenRef} className="flex flex-col overflow-hidden bg-black text-white [&:fullscreen]:h-screen [&:fullscreen]:min-h-0" style={{ height: 'calc(100vh - 64px)' }}>
-      <div className="flex min-h-12 flex-wrap items-end gap-1 border-b border-slate-700 bg-black px-2 py-1" style={{ backgroundColor: '#000000' }}>
-        <div className="mr-2 flex items-center gap-2 border-r border-slate-700 pr-3 rtl:mr-0 rtl:border-r-0 rtl:border-l rtl:pr-0 rtl:pl-3">
-          <span className="text-lg font-bold tracking-tight text-violet-400">BMS</span>
-          <span className="text-sm font-semibold text-slate-200">DICOM Viewer</span>
-        </div>
-        <div className="flex flex-col gap-0.5 shrink-0 min-w-fit" role="group" aria-label="View tools">
-          <span className="px-1 text-[9px] font-semibold uppercase tracking-wide text-slate-500">View</span>
-          <div className="flex items-center gap-0.5">
-          {[{ name: 'WindowLevel', icon: SunMedium, label: t('imaging.windowLevel') }, { name: 'Pan', icon: Hand, label: t('imaging.pan') }, { name: 'Zoom', icon: ZoomIn, label: t('imaging.zoom') }, { name: 'Fit', icon: Maximize, label: t('imaging.fit'), onClick: handleFit }, { name: 'ActualSize', icon: null, label: t('imaging.actualSize'), onClick: handleActualSize }].map((tool) => {
-            const Icon = tool.icon
-            return <button key={tool.name} type="button" onClick={tool.onClick ?? (() => activateTool(tool.name))} title={tool.label} aria-pressed={activeTool === tool.name} className={`inline-flex h-8 w-8 items-center justify-center rounded border ${activeTool === tool.name ? 'border-violet-400 bg-violet-600 text-white' : 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800 hover:text-white'}`}>{Icon ? <Icon size={15} /> : <span className="text-[10px] font-bold">1:1</span>}</button>
-          })}
-          <button type="button" onClick={handleZoomOut} title={t('imaging.zoomOut')} className="inline-flex h-8 w-8 items-center justify-center rounded border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800 hover:text-white"><Minus size={15} /></button>
-          <button type="button" onClick={handleZoomIn} title={t('imaging.zoomIn')} className="inline-flex h-8 w-8 items-center justify-center rounded border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800 hover:text-white"><Plus size={15} /></button>
-          <button type="button" onClick={resetWindowLevel} title={t('imaging.resetWindowLevel')} className="inline-flex h-8 w-8 items-center justify-center rounded border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800 hover:text-white"><RefreshCw size={15} /></button>
+      <header className="shrink-0 border-b border-slate-700 bg-black px-2 py-0.5" style={{ backgroundColor: '#000000' }}>
+        <div className="flex flex-col gap-1">
+          <div className="flex w-full min-w-0 flex-wrap items-center justify-start gap-x-2 gap-y-1 lg:flex-nowrap lg:gap-x-1">
+            <div className={toolbarGroupClass} role="group" aria-label="View tools">
+              <span className="whitespace-nowrap text-[9px] font-semibold uppercase tracking-wide text-slate-400">View</span>
+              <div className="flex items-center gap-0.5">
+                {[{ name: 'WindowLevel', icon: SunMedium, label: t('imaging.windowLevel') }, { name: 'Pan', icon: Hand, label: t('imaging.pan') }, { name: 'Zoom', icon: ZoomIn, label: t('imaging.zoom') }, { name: 'Fit', icon: Scan, label: t('imaging.fit'), onClick: handleFit }, { name: 'ActualSize', icon: null, label: t('imaging.actualSize'), onClick: handleActualSize }].map((tool) => {
+                  const Icon = tool.icon
+                  return <button key={tool.name} type="button" onClick={tool.onClick ?? (() => activateTool(tool.name))} title={tool.label} aria-label={tool.label} aria-pressed={activeTool === tool.name} className={`${toolbarButtonClass} ${activeTool === tool.name ? 'border-violet-400 bg-violet-600 text-white hover:bg-violet-500' : ''}`}>{Icon ? <Icon size={toolbarIconSize} /> : <span className="text-[10px] font-bold">1:1</span>}</button>
+                })}
+                <button type="button" onClick={handleZoomOut} title={t('imaging.zoomOut')} aria-label={t('imaging.zoomOut')} className={toolbarButtonClass}><Minus size={toolbarIconSize} /></button>
+                <button type="button" onClick={handleZoomIn} title={t('imaging.zoomIn')} aria-label={t('imaging.zoomIn')} className={toolbarButtonClass}><Plus size={toolbarIconSize} /></button>
+                <button type="button" onClick={resetWindowLevel} title={t('imaging.resetWindowLevel')} aria-label={t('imaging.resetWindowLevel')} className={toolbarButtonClass}><RefreshCw size={toolbarIconSize} /></button>
+                <button type="button" onClick={() => void toggleFullscreen()} title={isFullscreen ? t('imaging.exitFullscreen') : t('imaging.fullscreen')} aria-label={isFullscreen ? t('imaging.exitFullscreen') : t('imaging.fullscreen')} className={`${toolbarButtonClass} border-violet-500/80 bg-violet-600/20 text-violet-200 hover:border-violet-400 hover:bg-violet-600 hover:text-white`}>{isFullscreen ? <Minimize size={toolbarIconSize} /> : <Maximize size={toolbarIconSize} />}</button>
+              </div>
+            </div>
+            {(!readOnly || allowLocalAnnotations) && <div className={toolbarGroupClass} role="group" aria-label="Measurement tools">
+              <span className="whitespace-nowrap text-[9px] font-semibold uppercase tracking-wide text-slate-400">Measurements</span>
+              <div className="flex items-center gap-0.5">
+                {availableToolButtons.filter((tool) => tool.optional).map((tool) => {
+                  const Icon = tool.icon
+                  return <button key={tool.name} type="button" onClick={() => activateTool(tool.name)} title={tool.label} aria-label={tool.label} aria-pressed={activeTool === tool.name} className={`${toolbarButtonClass} ${activeTool === tool.name ? 'border-violet-400 bg-violet-600 text-white hover:bg-violet-500' : ''}`}><Icon size={toolbarIconSize} /></button>
+                })}
+              </div>
+            </div>}
+            {!readOnly && <div className={toolbarGroupClass} role="group" aria-label="History tools">
+              <span className="whitespace-nowrap text-[9px] font-semibold uppercase tracking-wide text-slate-400">History</span>
+              <div className="flex items-center gap-0.5">
+                <button type="button" onClick={handleUndo} title={t('imaging.undo')} aria-label={t('imaging.undo')} className={toolbarButtonClass}><Undo2 size={toolbarIconSize} /></button>
+                <button type="button" onClick={handleRedo} title={t('imaging.redo')} aria-label={t('imaging.redo')} className={toolbarButtonClass}><Redo2 size={toolbarIconSize} /></button>
+                <button type="button" onClick={handleDeleteAnnotation} title={t('imaging.deleteAnnotation')} aria-label={t('imaging.deleteAnnotation')} className={`${toolbarButtonClass} border-red-900 bg-red-950/40 text-red-400 hover:border-red-700 hover:bg-red-950/70 hover:text-red-300`}><Trash2 size={toolbarIconSize} /></button>
+                <button type="button" onClick={handleClearAnnotations} title={t('imaging.clearMeasurements')} aria-label={t('imaging.clearMeasurements')} className={`${toolbarButtonClass} border-red-900 bg-red-950/40 text-red-400 hover:border-red-700 hover:bg-red-950/70 hover:text-red-300`}><Eraser size={toolbarIconSize} /></button>
+              </div>
+            </div>}
+          </div>
+
+          <div className="flex w-full min-w-0 flex-wrap items-center justify-start gap-x-2 gap-y-1 lg:flex-nowrap lg:gap-x-1">
+            <div className="flex shrink-0 items-center gap-1">
+              <span className="whitespace-nowrap text-[9px] font-semibold uppercase tracking-wide text-slate-400">Viewer</span>
+              <div className="flex items-center gap-0.5 rounded-md border border-slate-700 bg-slate-900 p-0.5" role="group" aria-label={t('imaging.layout')}>
+                <LayoutGrid size={14} className="mx-1 text-slate-400" />
+                {(['1x1', '1x2', '2x2'] as const).map((option) => <button key={option} type="button" onClick={() => setLayout(option)} aria-pressed={layout === option} className={`h-7 min-w-8 rounded px-1.5 text-[11px] font-semibold ${layout === option ? 'bg-violet-600 text-white' : 'text-slate-300 hover:bg-slate-800'}`}>{option.replace('x', ':')}</button>)}
+              </div>
+              <button type="button" onClick={resetView} title={t('imaging.reset')} aria-label={t('imaging.reset')} className={toolbarButtonClass}><RefreshCw size={toolbarIconSize} /></button>
+            </div>
+            <div className={toolbarGroupClass} role="group" aria-label="Transform tools">
+              <span className="whitespace-nowrap text-[9px] font-semibold uppercase tracking-wide text-slate-400">Transform</span>
+              <div className="flex items-center gap-0.5">
+                {[{ icon: RotateCcw, label: t('imaging.rotateLeft'), onClick: () => rotate(-90) }, { icon: RotateCw, label: t('imaging.rotateRight'), onClick: () => rotate(90) }, { icon: FlipHorizontal2, label: t('imaging.flipHorizontal'), onClick: () => flip('horizontal') }, { icon: FlipVertical2, label: t('imaging.flipVertical'), onClick: () => flip('vertical') }, { icon: Contrast, label: t('imaging.invert'), onClick: toggleInvert }].map((tool) => <button key={tool.label} type="button" onClick={tool.onClick} title={tool.label} aria-label={tool.label} className={toolbarButtonClass}><tool.icon size={toolbarIconSize} /></button>)}
+              </div>
+            </div>
+            {(!readOnly || allowLocalAnnotations) && <div className={toolbarGroupClass} role="group" aria-label="Side marker tools">
+              <span className="whitespace-nowrap text-[9px] font-semibold uppercase tracking-wide text-slate-400">{t('imaging.sideMarkers')}</span>
+              <div className="flex items-center gap-0.5">
+                {sideMarkerLabels.map((label) => {
+                  const toolName = `${label}Marker`
+                  return <button key={toolName} type="button" onClick={() => { setActiveSideMarker(label); activateTool(toolName) }} title={t('imaging.placeSideMarker', { marker: label })} aria-label={t('imaging.placeSideMarker', { marker: label })} aria-pressed={activeSideMarker === label} className={`${toolbarButtonClass} px-1 text-xs font-bold ${activeSideMarker === label ? 'border-violet-400 bg-violet-600 text-white hover:bg-violet-500' : ''}`}>{label}</button>
+                })}
+                {readOnly && deleteMarkerAnnotation && <button type="button" onClick={handleDeleteAnnotation} title={t('imaging.deleteAnnotation')} aria-label={t('imaging.deleteAnnotation')} className={`${toolbarButtonClass} border-red-900 bg-red-950/40 text-red-400 hover:border-red-700 hover:bg-red-950/70 hover:text-red-300`}><Trash2 size={toolbarIconSize} /></button>}
+              </div>
+            </div>}
           </div>
         </div>
-        <div className="hidden h-6 w-px bg-slate-700 sm:block" />
-        {(!readOnly || allowLocalAnnotations) && <div className="order-3 flex shrink-0 min-w-fit flex-col gap-0.5" role="group" aria-label="Annotation tools">
-          <span className="px-1 text-[9px] font-semibold uppercase tracking-wide text-slate-500">Measurements</span>
-          <div className="flex items-center gap-0.5">
-          {availableToolButtons.filter((tool) => tool.optional).map((tool) => {
-            const Icon = tool.icon
-            return <button key={tool.name} type="button" onClick={() => activateTool(tool.name)} title={tool.label} aria-pressed={activeTool === tool.name} className={`inline-flex h-8 w-8 items-center justify-center rounded border ${activeTool === tool.name ? 'border-violet-400 bg-violet-600 text-white' : 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800 hover:text-white'}`}><Icon size={14} /></button>
-          })}
-          </div>
-          <span className="px-1 pt-1 text-[9px] font-semibold uppercase tracking-wide text-slate-500">{t('imaging.sideMarkers')}</span>
-          <div className="flex items-center gap-0.5">
-            {sideMarkerLabels.map((label) => {
-              const toolName = `${label}Marker`
-              return <button key={toolName} type="button" onClick={() => { setActiveSideMarker(label); activateTool(toolName) }} title={t('imaging.placeSideMarker', { marker: label })} aria-label={t('imaging.placeSideMarker', { marker: label })} aria-pressed={activeSideMarker === label} className={`inline-flex h-8 min-w-8 items-center justify-center rounded border px-1 text-xs font-bold ${activeSideMarker === label ? 'border-violet-400 bg-violet-600 text-white' : 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800 hover:text-white'}`}>{label}</button>
-            })}
-            {readOnly && deleteMarkerAnnotation && <button type="button" onClick={handleDeleteAnnotation} title={t('imaging.deleteAnnotation')} aria-label={t('imaging.deleteAnnotation')} className="inline-flex h-8 w-8 items-center justify-center rounded border border-red-900 bg-red-950/40 text-red-400 hover:bg-red-950/70 hover:text-red-300"><Trash2 size={14} /></button>}
-          </div>
-        </div>}
-        <div className="hidden h-6 w-px bg-slate-700 sm:block" />
-        <div className="order-2 flex shrink-0 min-w-fit flex-col gap-0.5" role="group" aria-label="Transform tools">
-          <span className="px-1 text-[9px] font-semibold uppercase tracking-wide text-slate-500">Transform</span>
-          <div className="flex items-center gap-0.5">
-          {[{ icon: RotateCcw, label: t('imaging.rotateLeft'), onClick: () => rotate(-90) }, { icon: RotateCw, label: t('imaging.rotateRight'), onClick: () => rotate(90) }, { icon: FlipHorizontal2, label: t('imaging.flipHorizontal'), onClick: () => flip('horizontal') }, { icon: FlipVertical2, label: t('imaging.flipVertical'), onClick: () => flip('vertical') }, { icon: Contrast, label: t('imaging.invert'), onClick: toggleInvert }].map((tool) => <button key={tool.label} type="button" onClick={tool.onClick} title={tool.label} className="inline-flex h-8 w-8 items-center justify-center rounded border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800 hover:text-white"><tool.icon size={14} /></button>)}
-          </div>
-        </div>
-        <div className="hidden h-6 w-px bg-slate-700 sm:block" />
-        {!readOnly && <div className="order-4 flex shrink-0 min-w-fit flex-col gap-0.5" role="group" aria-label="History tools">
-          <span className="px-1 text-[9px] font-semibold uppercase tracking-wide text-slate-500">History</span>
-          <div className="flex items-center gap-0.5">
-          <button type="button" onClick={handleUndo} title={t('imaging.undo')} className="inline-flex h-8 w-8 items-center justify-center rounded border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800 hover:text-white"><Undo2 size={14} /></button>
-          <button type="button" onClick={handleRedo} title={t('imaging.redo')} className="inline-flex h-8 w-8 items-center justify-center rounded border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800 hover:text-white"><Redo2 size={14} /></button>
-          <button type="button" onClick={handleDeleteAnnotation} title={t('imaging.deleteAnnotation')} className="inline-flex h-8 w-8 items-center justify-center rounded border border-red-900 bg-red-950/40 text-red-400 hover:bg-red-950/70 hover:text-red-300"><Trash2 size={14} /></button>
-          <button type="button" onClick={handleClearAnnotations} title={t('imaging.clearMeasurements')} className="inline-flex h-8 w-8 items-center justify-center rounded border border-red-900 bg-red-950/40 text-red-400 hover:bg-red-950/70 hover:text-red-300"><Eraser size={14} /></button>
-          </div>
-        </div>}
-        <div className="order-5 ml-auto flex shrink-0 min-w-fit flex-col items-end gap-0.5 rtl:ml-0 rtl:mr-auto">
-          <span className="px-1 text-[9px] font-semibold uppercase tracking-wide text-slate-500">Viewer</span>
-          <div className="flex items-center gap-1">
-          <div className="flex items-center gap-0.5 rounded border border-slate-700 bg-slate-900 p-0.5" role="group" aria-label={t('imaging.layout')}>
-            <LayoutGrid size={14} className="mx-1 text-slate-400" />
-            {(['1x1', '1x2', '2x2'] as const).map((option) => <button key={option} type="button" onClick={() => setLayout(option)} aria-pressed={layout === option} className={`h-7 min-w-8 rounded px-1.5 text-[11px] font-semibold ${layout === option ? 'bg-violet-600 text-white' : 'text-slate-300 hover:bg-slate-800'}`}>{option.replace('x', ':')}</button>)}
-          </div>
-          <button type="button" onClick={resetView} title={t('imaging.reset')} className="inline-flex h-8 w-8 items-center justify-center rounded border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800 hover:text-white"><RefreshCw size={14} /></button>
-          <button type="button" onClick={() => void toggleFullscreen()} title={isFullscreen ? t('imaging.exitFullscreen') : t('imaging.fullscreen')} className="inline-flex h-8 w-8 items-center justify-center rounded border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800 hover:text-white">{isFullscreen ? <Minimize size={14} /> : <Maximize size={14} />}</button>
-          </div>
-        </div>
-      </div>
+      </header>
 
       <div className={`grid min-h-0 flex-1 grid-cols-1 ${mainViewerGridClass}`}>
         <aside className="order-2 flex max-h-40 min-h-0 flex-col border-b border-slate-800 bg-black lg:order-1 lg:max-h-none lg:border-b-0 lg:border-r" style={{ backgroundColor: '#000000' }}>
@@ -2313,10 +2319,19 @@ const DicomViewer = ({
             </div>
           </div>
           <div className="flex min-h-14 flex-wrap items-center gap-2 border-t border-slate-800 bg-black px-3 py-2 text-white" style={{ backgroundColor: '#000000' }}>
-            <button type="button" onClick={handlePrevious} disabled={activeState.status !== 'ready' || activeState.instanceIndex <= 0} title={t('imaging.previous')} className="inline-flex h-8 w-8 items-center justify-center rounded border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800 hover:text-white disabled:opacity-40"><ChevronLeft size={15} /></button>
+            <button type="button" onClick={handlePrevious} disabled={activeState.status !== 'ready' || activeState.instanceIndex <= 0} title={t('imaging.previous')} className={bottomControlButtonClass}><ChevronLeft size={bottomControlIconSize} /></button>
             <span className="min-w-20 text-center text-xs text-slate-400">{instanceIndex} / {totalInstances}</span>
-            <button type="button" onClick={handleNext} disabled={activeState.status !== 'ready' || activeState.instanceIndex >= activeInstances.length - 1} title={t('imaging.next')} className="inline-flex h-8 w-8 items-center justify-center rounded border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800 hover:text-white disabled:opacity-40"><ChevronRight size={15} /></button>
-            {isMultiFrame && numberOfFrames > 1 && <><button type="button" onClick={handlePreviousFrame} disabled={currentFrameIndex === 0} title={t('imaging.previousFrame')} className="inline-flex h-8 w-8 items-center justify-center rounded border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800 hover:text-white disabled:opacity-40"><ChevronLeft size={13} /></button><button type="button" onClick={cinePlaying ? handlePauseCine : handlePlayCine} title={cinePlaying ? t('imaging.pause') : t('imaging.play')} className="inline-flex h-8 w-8 items-center justify-center rounded border border-violet-500 bg-violet-600 text-white">{cinePlaying ? <span className="text-xs">||</span> : <span className="text-xs">â–¶</span>}</button><button type="button" onClick={handleNextFrame} disabled={currentFrameIndex >= numberOfFrames - 1} title={t('imaging.nextFrame')} className="inline-flex h-8 w-8 items-center justify-center rounded border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800 hover:text-white disabled:opacity-40"><ChevronRight size={13} /></button><span className="text-xs text-slate-400">{currentFrameIndex + 1} / {numberOfFrames}</span><input type="range" min="0" max={numberOfFrames - 1} value={currentFrameIndex} onChange={(event) => { stopCine(); updateState(activeViewportIndex, { currentFrameIndex: Number(event.target.value) }) }} aria-label={t('imaging.frame')} className="min-w-[120px] flex-1 accent-violet-500" /><label className="flex items-center gap-1 text-[10px] text-slate-500">FPS<select value={cineFps} onChange={(event) => setCineFps(Number(event.target.value))} className="rounded border border-slate-700 bg-slate-900 px-1 py-1 text-xs text-white">{[5, 10, 15, 20, 25, 30].map((fps) => <option key={fps} value={fps}>{fps}</option>)}</select></label></>}
+            <button type="button" onClick={handleNext} disabled={activeState.status !== 'ready' || activeState.instanceIndex >= activeInstances.length - 1} title={t('imaging.next')} className={bottomControlButtonClass}><ChevronRight size={bottomControlIconSize} /></button>
+            {isMultiFrame && numberOfFrames > 1 && <>
+              <button type="button" onClick={handlePreviousFrame} disabled={currentFrameIndex === 0} title={t('imaging.previousFrame')} className={bottomControlButtonClass}><ChevronLeft size={bottomControlIconSize} /></button>
+              <button type="button" onClick={cinePlaying ? handlePauseCine : handlePlayCine} title={cinePlaying ? t('imaging.pause') : t('imaging.play')} aria-label={cinePlaying ? t('imaging.pause') : t('imaging.play')} className={`${bottomControlButtonClass} border-violet-500 bg-violet-600 text-white hover:border-violet-400 hover:bg-violet-500`}>
+                {cinePlaying ? <Pause size={isFullscreen ? 20 : 18} /> : <Play size={isFullscreen ? 20 : 18} />}
+              </button>
+              <button type="button" onClick={handleNextFrame} disabled={currentFrameIndex >= numberOfFrames - 1} title={t('imaging.nextFrame')} className={bottomControlButtonClass}><ChevronRight size={bottomControlIconSize} /></button>
+              <span className="text-xs text-slate-400">{currentFrameIndex + 1} / {numberOfFrames}</span>
+              <input type="range" min="0" max={numberOfFrames - 1} value={currentFrameIndex} onChange={(event) => { stopCine(); updateState(activeViewportIndex, { currentFrameIndex: Number(event.target.value) }) }} aria-label={t('imaging.frame')} className="min-w-[120px] flex-1 accent-violet-500" />
+              <label className="flex items-center gap-1 text-[10px] text-slate-500">FPS<select value={cineFps} onChange={(event) => setCineFps(Number(event.target.value))} className="rounded border border-slate-700 bg-slate-900 px-1 py-1 text-xs text-white">{[5, 10, 15, 20, 25, 30].map((fps) => <option key={fps} value={fps}>{fps}</option>)}</select></label>
+            </>}
           </div>
         </main>
 

@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
+  backgroundDicomDownloadWorkers,
   DicomDownloadCancelledError,
   DicomDownloadQueue,
+  foregroundDicomDownloadWorkers,
+  maxConcurrentDicomDownloads,
   reportDicomViewportLoadFailure,
   type DicomDownloadContext,
 } from './dicomDownloadQueue'
@@ -24,6 +27,12 @@ const contextFor = (controller: AbortController): DicomDownloadContext => ({
 const abortError = () => Object.assign(new Error('request aborted'), { name: 'AbortError' })
 
 describe('DicomDownloadQueue lifecycle', () => {
+  it('uses the requested DICOM download concurrency limits', () => {
+    expect(backgroundDicomDownloadWorkers).toBe(6)
+    expect(foregroundDicomDownloadWorkers).toBe(3)
+    expect(maxConcurrentDicomDownloads).toBe(8)
+  })
+
   it('aborts active prefetch work and waits for it during Viewer teardown', async () => {
     const queue = new DicomDownloadQueue(4, () => false)
     const scope = new AbortController()
@@ -168,6 +177,53 @@ describe('DicomDownloadQueue lifecycle', () => {
     expect(register).toHaveBeenCalledTimes(1)
   })
 
+  it('starts foreground work before queued background prefetch', async () => {
+    const queue = new DicomDownloadQueue(1, () => false)
+    const activeBackground = deferred<Blob>()
+    const queuedBackground = deferred<Blob>()
+    const foreground = deferred<Blob>()
+    const foregroundStarted = deferred<void>()
+    const queuedBackgroundStarted = deferred<void>()
+    const started: string[] = []
+    const scope = () => contextFor(new AbortController())
+    const activeLoad = queue.load('active-background', 'background', scope(), {
+      download: () => {
+        started.push('active-background')
+        return activeBackground.promise
+      },
+      register: () => 'active-image',
+    })
+    const queuedBackgroundLoad = queue.load('queued-background', 'background', scope(), {
+      download: () => {
+        started.push('queued-background')
+        queuedBackgroundStarted.resolve()
+        return queuedBackground.promise
+      },
+      register: () => 'background-image',
+    })
+    const foregroundLoad = queue.load('foreground', 'foreground', scope(), {
+      download: () => {
+        started.push('foreground')
+        foregroundStarted.resolve()
+        return foreground.promise
+      },
+      register: () => 'foreground-image',
+    })
+
+    activeBackground.resolve(new Blob())
+    await expect(activeLoad).resolves.toBe('active-image')
+    await foregroundStarted.promise
+    expect(started).toEqual(['active-background', 'foreground'])
+
+    foreground.resolve(new Blob())
+    await expect(foregroundLoad).resolves.toBe('foreground-image')
+    await queuedBackgroundStarted.promise
+    expect(started).toEqual(['active-background', 'foreground', 'queued-background'])
+
+    queuedBackground.resolve(new Blob())
+    await expect(queuedBackgroundLoad).resolves.toBe('background-image')
+  })
+
   it('keeps new Viewer downloads independent from a disposed Viewer queue', async () => {
     const oldQueue = new DicomDownloadQueue(4, () => false)
     const newQueue = new DicomDownloadQueue(4, () => false)
@@ -207,9 +263,9 @@ describe('DicomDownloadQueue lifecycle', () => {
   })
 
   it('preserves the concurrency cap', async () => {
-    const queue = new DicomDownloadQueue(4, () => false)
-    const scopes = Array.from({ length: 6 }, () => new AbortController())
-    const responses = Array.from({ length: 6 }, () => deferred<Blob>())
+    const queue = new DicomDownloadQueue(maxConcurrentDicomDownloads, () => false)
+    const scopes = Array.from({ length: maxConcurrentDicomDownloads + 2 }, () => new AbortController())
+    const responses = Array.from({ length: maxConcurrentDicomDownloads + 2 }, () => deferred<Blob>())
     let active = 0
     let maximumActive = 0
     const loads = scopes.map((scope, index) => queue.load(
@@ -229,12 +285,12 @@ describe('DicomDownloadQueue lifecycle', () => {
       },
     ))
 
-    expect(maximumActive).toBe(4)
-    responses.slice(0, 4).forEach((response) => response.resolve(new Blob()))
-    await Promise.all(loads.slice(0, 4))
+    expect(maximumActive).toBe(maxConcurrentDicomDownloads)
+    responses.slice(0, maxConcurrentDicomDownloads).forEach((response) => response.resolve(new Blob()))
+    await Promise.all(loads.slice(0, maxConcurrentDicomDownloads))
     await Promise.resolve()
-    expect(maximumActive).toBe(4)
-    responses.slice(4).forEach((response) => response.resolve(new Blob()))
+    expect(maximumActive).toBe(maxConcurrentDicomDownloads)
+    responses.slice(maxConcurrentDicomDownloads).forEach((response) => response.resolve(new Blob()))
     await Promise.all(loads)
   })
 

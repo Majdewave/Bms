@@ -7,7 +7,7 @@ export interface StudyImageDownload {
   fileName: string
 }
 
-type RenderInstance = (instance: ImagingInstanceDetail) => Promise<Blob[]>
+type RenderInstance = (instance: ImagingInstanceDetail, viewerSessionToken?: string | null) => Promise<Blob[]>
 
 const pngSignature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
 
@@ -21,9 +21,9 @@ const validatePng = async (blob: Blob) => {
   }
 }
 
-const renderInstanceAsPngFrames: RenderInstance = async (instance) => {
+const renderInstanceAsPngFrames: RenderInstance = async (instance, viewerSessionToken) => {
   const { core, loader } = await ensureCornerstoneReady()
-  const sourceBlob = await getInstanceFileBlob(instance.id)
+  const sourceBlob = await getInstanceFileBlob(instance.id, undefined, viewerSessionToken)
   const imageId = loader.wadouri.fileManager.add(sourceBlob)
   const fileIndexMatch = imageId.match(/:(\d+)$/)
   const fileIndex = fileIndexMatch ? Number(fileIndexMatch[1]) : null
@@ -84,7 +84,7 @@ export async function createStudyImageDownload(
   for (const [seriesIndex, series] of study.series.entries()) {
     const instances = series.instances.filter(instance => instance.storageStatus === 'LocalAndS3')
     for (const [instanceIndex, instance] of instances.entries()) {
-      const frames = await renderInstance(instance)
+      const frames = await renderInstance(instance, study.viewerSessionToken)
       for (const [frameIndex, blob] of frames.entries()) {
         await validatePng(blob)
         const frameSuffix = frames.length > 1 ? `-frame-${String(frameIndex + 1).padStart(3, '0')}` : ''

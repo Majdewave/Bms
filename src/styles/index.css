@@ -671,3 +671,98 @@ body {
     color: #34aadc;
   }
 }
+
+.rich-editor-tool {
+  display: inline-flex;
+  min-width: 2rem;
+  min-height: 2rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.125rem;
+  border-radius: 0.5rem;
+  padding: 0.375rem;
+  color: #475569;
+}
+
+.rich-editor-tool:hover:not(:disabled),
+.rich-editor-tool.is-active {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.rich-editor-tool:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+.rich-interpretation-content {
+  max-height: 36vh;
+  min-height: 10rem;
+  overflow: auto;
+  line-height: 1.65;
+}
+
+.rich-interpretation-content > * + * {
+  margin-top: 0.5rem;
+}
+
+.rich-interpretation-content h1,
+.rich-interpretation-content h2,
+.rich-interpretation-content h3 {
+  color: #0f172a;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.rich-interpretation-content h1 {
+  font-size: 1.25rem;
+}
+
+.rich-interpretation-content h2 {
+  font-size: 1.125rem;
+}
+
+.rich-interpretation-content h3 {
+  font-size: 1rem;
+}
+
+.rich-interpretation-content ul,
+.rich-interpretation-content ol {
+  padding-inline-start: 1.5rem;
+}
+
+.rich-interpretation-content ul {
+  list-style: disc;
+}
+
+.rich-interpretation-content ol {
+  list-style: decimal;
+}
+
+.rich-interpretation-content .tableWrapper {
+  overflow-x: auto;
+}
+
+.rich-interpretation-content table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: auto;
+}
+
+.rich-interpretation-content th,
+.rich-interpretation-content td {
+  min-width: 4rem;
+  border: 1px solid #cbd5e1;
+  padding: 0.375rem 0.5rem;
+  vertical-align: top;
+}
+
+.rich-interpretation-content th {
+  background: #f1f5f9;
+  font-weight: 600;
+}
+
+.rich-interpretation-content td > p,
+.rich-interpretation-content th > p {
+  margin: 0;
+}

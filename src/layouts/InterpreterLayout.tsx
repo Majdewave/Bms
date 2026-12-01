@@ -4,6 +4,7 @@ import { ClipboardList, LogOut, Menu, UserRound, X } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import { useTranslation } from 'react-i18next'
 import LanguageSwitcher from '@/components/LanguageSwitcher'
+import InterpretationTemplateManager from '@/components/interpreter/InterpretationTemplateManager'
 
 export default function InterpreterLayout() {
   const { user, logout } = useAuth()
@@ -41,31 +42,36 @@ export default function InterpreterLayout() {
             </div>
           </div>
 
-          <div className="hidden items-center gap-2 sm:flex">
-            <button
-              type="button"
-              onClick={() => navigate('/interpreter/requests')}
-              className={`inline-flex min-h-11 items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition ${
-                !isProfileRoute
-                  ? 'bg-blue-600 text-white shadow-sm hover:bg-blue-700'
-                  : 'text-slate-600 hover:bg-slate-100 hover:text-blue-700'
-              }`}
-            >
-              <ClipboardList className="h-4 w-4" />
-              {t('interpreter.myInterpretations')}
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('/interpreter/profile')}
-              className={`inline-flex min-h-11 items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition ${
-                isProfileRoute
-                  ? 'bg-blue-600 text-white shadow-sm hover:bg-blue-700'
-                  : 'text-slate-600 hover:bg-slate-100 hover:text-blue-700'
-              }`}
-            >
-              <UserRound className="h-4 w-4" />
-              {t('interpreter.myProfile')}
-            </button>
+          <div className="hidden items-center gap-3 sm:flex">
+            <nav aria-label={t('interpreter.portalTitle')} className="flex items-center rounded-xl border border-slate-200 bg-slate-50 p-1">
+              <button
+                type="button"
+                aria-current={!isProfileRoute ? 'page' : undefined}
+                onClick={() => navigate('/interpreter/requests')}
+                className={`inline-flex min-h-9 items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition ${
+                  !isProfileRoute
+                    ? 'bg-blue-50 text-blue-700 ring-1 ring-blue-200/70'
+                    : 'text-slate-600 hover:bg-white hover:text-blue-700'
+                }`}
+              >
+                <ClipboardList className="h-4 w-4" />
+                {t('interpreter.myInterpretations')}
+              </button>
+              <InterpretationTemplateManager />
+              <button
+                type="button"
+                aria-current={isProfileRoute ? 'page' : undefined}
+                onClick={() => navigate('/interpreter/profile')}
+                className={`inline-flex min-h-9 items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-semibold transition ${
+                  isProfileRoute
+                    ? 'bg-blue-50 text-blue-700 ring-1 ring-blue-200/70'
+                    : 'text-slate-600 hover:bg-white hover:text-blue-700'
+                }`}
+              >
+                <UserRound className="h-4 w-4 text-teal-600" />
+                <span>{t('interpreter.myProfile')}</span>
+              </button>
+            </nav>
             <LanguageSwitcher />
             <div className="ms-4 border-s border-slate-200 ps-4 text-end">
               <div className="text-sm font-medium text-slate-900">
@@ -98,11 +104,12 @@ export default function InterpreterLayout() {
         {mobileMenuOpen && (
           <div className="border-t border-slate-100 px-4 py-3 sm:hidden">
             <div className="mx-auto flex max-w-7xl flex-col gap-2">
-              <button type="button" onClick={() => { navigate('/interpreter/requests'); setMobileMenuOpen(false) }} className={`inline-flex min-h-11 items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold ${!isProfileRoute ? 'bg-blue-600 text-white' : 'text-slate-700 hover:bg-slate-100'}`}>
+              <button type="button" aria-current={!isProfileRoute ? 'page' : undefined} onClick={() => { navigate('/interpreter/requests'); setMobileMenuOpen(false) }} className={`inline-flex min-h-10 items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold ${!isProfileRoute ? 'bg-blue-50 text-blue-700 ring-1 ring-blue-200/70' : 'text-slate-700 hover:bg-slate-100'}`}>
                 <ClipboardList className="h-4 w-4" />{t('interpreter.myInterpretations')}
               </button>
-              <button type="button" onClick={() => { navigate('/interpreter/profile'); setMobileMenuOpen(false) }} className={`inline-flex min-h-11 items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold ${isProfileRoute ? 'bg-blue-600 text-white' : 'text-slate-700 hover:bg-slate-100'}`}>
-                <UserRound className="h-4 w-4" />{t('interpreter.myProfile')}
+              <InterpretationTemplateManager onOpen={() => setMobileMenuOpen(false)} />
+              <button type="button" aria-current={isProfileRoute ? 'page' : undefined} onClick={() => { navigate('/interpreter/profile'); setMobileMenuOpen(false) }} className={`inline-flex min-h-10 items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold ${isProfileRoute ? 'bg-blue-50 text-blue-700 ring-1 ring-blue-200/70' : 'text-slate-700 hover:bg-slate-100'}`}>
+                <UserRound className="h-4 w-4 text-teal-600" />{t('interpreter.myProfile')}
               </button>
               <div className="flex items-center justify-between gap-3 border-t border-slate-100 pt-2">
                 <LanguageSwitcher />

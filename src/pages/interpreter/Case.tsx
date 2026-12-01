@@ -27,11 +27,17 @@ import {
   deleteInstanceMarker,
   getReferral,
   saveInterpretationReport,
+  type InterpretationContentFormat,
   type InterpreterCase as InterpreterCaseData,
 } from '@/api/interpreterPortal'
 import type { ImagingInstanceDetail, ImagingSeriesDetail, ImagingStudyHierarchy } from '@/api/imaging'
 import PdfViewerModal from '@/components/PdfViewerModal'
 import InterpretationTemplateControls from '@/components/interpreter/InterpretationTemplateControls'
+import RichInterpretationEditor from '@/components/interpreter/RichInterpretationEditor'
+import {
+  hasMeaningfulInterpretationContent,
+  plainTextToInterpretationHtml,
+} from '@/components/interpreter/interpretationHtml'
 import TechnicianNotesCard from '@/components/interpreter/TechnicianNotesCard'
 import { getImagingModalityLabel } from '@/utils/imaging'
 
@@ -118,6 +124,8 @@ export default function InterpreterCase() {
   const [error, setError] = useState<string | null>(null)
 
   const [reportContent, setReportContent] = useState('')
+  const [reportContentFormat, setReportContentFormat] =
+    useState<InterpretationContentFormat>('Html')
   const [savingReport, setSavingReport] = useState(false)
   const [completingReport, setCompletingReport] = useState(false)
   const [reportMessage, setReportMessage] = useState<string | null>(null)
@@ -144,6 +152,7 @@ export default function InterpreterCase() {
       const data = await getInterpretationCase(requestId)
       setCaseData(data)
       setReportContent(data.report?.content ?? '')
+      setReportContentFormat(data.report ? data.report.contentFormat ?? 'PlainText' : 'Html')
       setReportMessage(null)
       setReportError(null)
     } catch (err) {
@@ -207,8 +216,11 @@ export default function InterpreterCase() {
 
       const report = await saveInterpretationReport(
         requestId,
-        reportContent
+        reportContent,
+        reportContentFormat
       )
+      setReportContent(report.content)
+      setReportContentFormat(report.contentFormat ?? reportContentFormat)
 
       setCaseData((current) =>
         current
@@ -237,7 +249,7 @@ export default function InterpreterCase() {
       return
     }
 
-    if (!reportContent.trim()) {
+    if (!hasMeaningfulInterpretationContent(reportContent, reportContentFormat)) {
       setReportMessage(null)
       setReportError(t('interpreter.reportRequired'))
       return
@@ -250,8 +262,11 @@ export default function InterpreterCase() {
 
       const report = await saveInterpretationReport(
         requestId,
-        reportContent
+        reportContent,
+        reportContentFormat
       )
+      setReportContent(report.content)
+      setReportContentFormat(report.contentFormat ?? reportContentFormat)
 
       const completed = await completeInterpretation(requestId)
 
@@ -263,7 +278,7 @@ export default function InterpreterCase() {
               startedAt: completed.startedAt,
               completedAt: completed.completedAt,
               report,
-              hasFinalPdf: true,
+              hasFinalPdf: (report.contentFormat ?? reportContentFormat) === 'PlainText',
             }
           : current
       )
@@ -547,7 +562,12 @@ export default function InterpreterCase() {
                     canViewAnnotations
                     allowLocalAnnotations
                     loadInstanceFile={(instanceId, signal) =>
-                      getInstanceFile(caseData.requestId, instanceId, signal)
+                      getInstanceFile(
+                        caseData.requestId,
+                        instanceId,
+                        signal,
+                        caseData.viewerSessionToken,
+                      )
                     }
                     loadInstanceAnnotations={(instanceId, frameNumber, signal) =>
                       getInstanceAnnotations(caseData.requestId, instanceId, frameNumber, signal)
@@ -574,15 +594,46 @@ export default function InterpreterCase() {
                 <InterpretationTemplateControls
                   modality={caseData.modality}
                   reportContent={reportContent}
-                  onApply={(content) => { setReportContent(content); setReportMessage(null); setReportError(null) }}
+                  reportContentFormat={reportContentFormat}
+                  onApply={(content, contentFormat) => {
+                    setReportContent(content)
+                    setReportContentFormat(contentFormat)
+                    setReportMessage(null)
+                    setReportError(null)
+                  }}
                 />
-                <textarea
-                  rows={viewerInstances.length > 0 ? 16 : 10}
-                  value={reportContent}
-                  onChange={(event) => { setReportContent(event.target.value); setReportMessage(null); setReportError(null) }}
-                  placeholder={t('interpreter.reportPlaceholder')}
-                  className="w-full resize-y rounded-lg border border-slate-300 bg-slate-50 p-3 text-sm leading-6 outline-none transition focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-100"
-                />
+                {reportContentFormat === 'Html' ? (
+                  <RichInterpretationEditor
+                    value={reportContent}
+                    onChange={(content) => {
+                      setReportContent(content)
+                      setReportMessage(null)
+                      setReportError(null)
+                    }}
+                  />
+                ) : (
+                  <>
+                    <textarea
+                      rows={viewerInstances.length > 0 ? 16 : 10}
+                      value={reportContent}
+                      onChange={(event) => { setReportContent(event.target.value); setReportMessage(null); setReportError(null) }}
+                      placeholder={t('interpreter.reportPlaceholder')}
+                      className="w-full resize-y rounded-lg border border-slate-300 bg-slate-50 p-3 text-base leading-[1.65] outline-none transition focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-100"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReportContent(plainTextToInterpretationHtml(reportContent, i18n.dir() === 'rtl' ? 'rtl' : 'ltr'))
+                        setReportContentFormat('Html')
+                        setReportMessage(null)
+                        setReportError(null)
+                      }}
+                      className="mt-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-700 transition hover:bg-blue-100"
+                    >
+                      {t('interpreter.convertReportToRichText')}
+                    </button>
+                  </>
+                )}
                 <div className="mt-3 flex flex-wrap items-center gap-2">
                   <button type="button" onClick={() => void handleSaveReport()} disabled={savingReport} className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-3 py-2 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60">
                     {savingReport && <Loader2 className="h-4 w-4 animate-spin" />}{savingReport ? t('interpreter.saving') : t('interpreter.saveDraft')}

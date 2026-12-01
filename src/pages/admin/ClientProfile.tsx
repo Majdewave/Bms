@@ -30,6 +30,7 @@ import {
   type ImagingInterpreterOption,
 } from '@/api/imagingInterpretations'
 import InterpretationDeliveryStatus from '@/components/imaging/InterpretationDeliveryStatus'
+import RichInterpretationEditor from '@/components/interpreter/RichInterpretationEditor'
 
 const DicomViewer = lazy(() => import('@/components/imaging/DicomViewer'))
 
@@ -2255,9 +2256,18 @@ const blob = await getClinicInterpretationPdf(interpretationRequest.id)
                                 <div className="mb-2 text-sm font-semibold text-slate-700">
                                   תוכן הפענוח
                                 </div>
-                                <div className={`${showInterpretationReport ? '' : 'line-clamp-4'} whitespace-pre-wrap rounded-lg border border-slate-200 bg-white p-3 text-sm leading-6 text-slate-800`}>
-                                  {interpretationRequest.report.content}
-                                </div>
+                                {interpretationRequest.report.contentFormat === 'Html' ? (
+                                  <div className={showInterpretationReport ? '' : 'max-h-24 overflow-hidden'}>
+                                    <RichInterpretationEditor
+                                      value={interpretationRequest.report.content}
+                                      readOnly
+                                    />
+                                  </div>
+                                ) : (
+                                  <div className={`${showInterpretationReport ? '' : 'line-clamp-4'} whitespace-pre-wrap rounded-lg border border-slate-200 bg-white p-3 text-sm leading-6 text-slate-800`}>
+                                    {interpretationRequest.report.content}
+                                  </div>
+                                )}
                                 <button
                                   type="button"
                                   onClick={() => setShowInterpretationReport((visible) => !visible)}

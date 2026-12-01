@@ -39,6 +39,19 @@ describe('imaging media export', () => {
     )
   })
 
+  it('sends the Client Viewer session token with instance file requests', async () => {
+    await getInstanceFileBlob('instance-1', undefined, 'opaque-session-token')
+
+    expect(mocks.fetch).toHaveBeenCalledWith(
+      expect.stringMatching(/\/api\/imaging\/instances\/instance-1\/file$/),
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          'X-Clienta-Viewer-Session': 'opaque-session-token',
+        }),
+      }),
+    )
+  })
+
   it('passes the Viewer cancellation signal to annotation requests', async () => {
     const controller = new AbortController()
     await getImagingAnnotations('instance-1', 3, controller.signal)

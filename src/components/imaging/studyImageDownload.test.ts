@@ -114,7 +114,10 @@ describe('study image download', () => {
     expect(new Uint8Array(await result.blob.slice(0, 8).arrayBuffer())).toEqual(
       new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
     )
-    expect(renderInstance).toHaveBeenCalledWith(expect.objectContaining({ id: 'instance-1' }))
+    expect(renderInstance).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'instance-1' }),
+      undefined,
+    )
   })
 
   it('zips multiple rendered images into PNG-only entries with no DICOM files', async () => {
@@ -141,11 +144,19 @@ describe('study image download', () => {
 
   it('uses the viewer instance retrieval and renders every multiframe image as PNG', async () => {
     mocks.detectDicomFrameCount.mockResolvedValue(2)
+    const study = {
+      ...makeStudy([makeSeries('series-1', [makeInstance('instance-1')])]),
+      viewerSessionToken: 'opaque-session-token',
+    }
     const result = await createStudyImageDownload(
-      makeStudy([makeSeries('series-1', [makeInstance('instance-1')])]),
+      study,
     )
 
-    expect(mocks.getInstanceFileBlob).toHaveBeenCalledWith('instance-1')
+    expect(mocks.getInstanceFileBlob).toHaveBeenCalledWith(
+      'instance-1',
+      undefined,
+      'opaque-session-token',
+    )
     expect(result.fileName).toBe('imaging-study-ACC-123.zip')
     const entries = unzipSync(new Uint8Array(await result.blob.arrayBuffer()))
     expect(Object.keys(entries).sort()).toEqual([

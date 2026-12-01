@@ -250,7 +250,7 @@ export async function get<T>(
 
 export async function getBlob(
   url: string,
-  options: Pick<RequestOptions, 'signal'> = {},
+  options: Pick<RequestOptions, 'signal' | 'headers'> = {},
 ): Promise<Blob> {
   return requestBlob(url, {
     method: 'GET',

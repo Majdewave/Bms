@@ -111,6 +111,8 @@ export interface ImagingStudyHierarchy {
   receivedAt: string
   storageStatus: string
   createdAt: string
+  viewerSessionToken?: string | null
+  viewerSessionExpiresAt?: string | null
   series: ImagingSeriesDetail[]
 }
 
@@ -195,6 +197,7 @@ export const deleteInterpretationRequest = async (
 export const getInstanceFileBlob = async (
   instanceId: string,
   signal?: AbortSignal,
+  viewerSessionToken?: string | null,
 ): Promise<Blob> => {
   const response = await fetch(`${(import.meta as any).env.VITE_API_URL || ''}/api/imaging/instances/${instanceId}/file`, {
     method: 'GET',
@@ -203,6 +206,7 @@ export const getInstanceFileBlob = async (
     headers: {
       Authorization: `Bearer ${localStorage.getItem('token') || ''}`,
       'Accept-Language': localStorage.getItem('language') || 'en',
+      ...(viewerSessionToken ? { 'X-Clienta-Viewer-Session': viewerSessionToken } : {}),
     },
   })
   if (signal?.aborted) throw signal.reason

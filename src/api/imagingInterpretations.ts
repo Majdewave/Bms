@@ -14,6 +14,7 @@ export interface InterpretationRequest {
   report?: {
     id: string
     content: string
+    contentFormat?: 'PlainText' | 'Html'
     createdAt: string
     updatedAt: string | null
   } | null
