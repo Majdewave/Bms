@@ -19,6 +19,10 @@ export default defineConfig({
     format: 'es',
   },
   build: {
+    commonjsOptions: {
+      // @oozcitak/dom has circular CommonJS exports; preserve their require order.
+      strictRequires: [/[/\\]node_modules[/\\]@oozcitak[/\\]dom[/\\]/],
+    },
     target: 'es2020',
     rollupOptions: {
       output: {

@@ -3,6 +3,7 @@ import {
   AnnotationLoadManager,
   applyAnnotationsIfCurrent,
   isAnnotationLoadCancellation,
+  resolveAnnotationRequestIdForInstance,
   shouldReportAnnotationLoadFailure,
 } from './annotationLoadManager'
 
@@ -16,11 +17,13 @@ const deferred = <T,>() => {
   return { promise, resolve, reject }
 }
 
-const currentRequest = (
+const currentRequest = <T>(
   instanceId: string,
   frameNumber: number,
-  load: (signal: AbortSignal) => Promise<string[]>,
+  load: (signal: AbortSignal) => Promise<T[]>,
+  requestId?: string,
 ) => ({
+  ...(requestId ? { requestId } : {}),
   instanceId,
   frameNumber,
   cinePlaying: false,
@@ -29,6 +32,31 @@ const currentRequest = (
 })
 
 describe('AnnotationLoadManager', () => {
+  const cachedAnnotation = (
+    id: string,
+    imagingInstanceId: string,
+    frameNumber: number,
+  ) => ({ id, imagingInstanceId, frameNumber })
+  const locateAnnotation = (annotation: ReturnType<typeof cachedAnnotation>) => ({
+    instanceId: annotation.imagingInstanceId,
+    frameNumber: annotation.frameNumber,
+  })
+
+  it('resolves each workspace viewport to its owning examination instead of the active one', () => {
+    const requestIdByInstanceId = new Map([
+      ['instance-1', 'request-1'],
+      ['instance-2', 'request-2'],
+    ])
+    const resolveOwner = (instanceId: string) => requestIdByInstanceId.get(instanceId) ?? null
+
+    expect(resolveAnnotationRequestIdForInstance('instance-2', resolveOwner, 'request-1'))
+      .toBe('request-2')
+    expect(resolveAnnotationRequestIdForInstance('outside-instance', resolveOwner, 'request-1'))
+      .toBeNull()
+    expect(resolveAnnotationRequestIdForInstance('instance-1', undefined, 'request-1'))
+      .toBe('request-1')
+  })
+
   it('does not request changing frames during cine playback', async () => {
     const manager = new AnnotationLoadManager<string>()
     const load = vi.fn(async () => [`frame-${1}`])
@@ -67,6 +95,217 @@ describe('AnnotationLoadManager', () => {
     await manager.loadVisible(0, currentRequest('instance-1', 2, load))
 
     expect(load).toHaveBeenCalledTimes(2)
+  })
+
+  it('uses one request-scoped batch for annotated and empty frames across revisits', async () => {
+    const manager = new AnnotationLoadManager<ReturnType<typeof cachedAnnotation>>()
+    const batch = vi.fn(async () => [
+      cachedAnnotation('annotation-1', 'instance-1', 1),
+    ])
+    const frameLoad = vi.fn(async () => [])
+    await manager.preloadRequest('request-1', batch, locateAnnotation)
+
+    await expect(manager.loadVisible(0, {
+      ...currentRequest<ReturnType<typeof cachedAnnotation>>('instance-1', 1, frameLoad, 'request-1'),
+      load: frameLoad,
+    })).resolves.toEqual([cachedAnnotation('annotation-1', 'instance-1', 1)])
+    await expect(manager.loadVisible(0, {
+      ...currentRequest<ReturnType<typeof cachedAnnotation>>('instance-1', 2, frameLoad, 'request-1'),
+      load: frameLoad,
+    })).resolves.toEqual([])
+    await expect(manager.loadVisible(0, {
+      ...currentRequest<ReturnType<typeof cachedAnnotation>>('instance-1', 1, frameLoad, 'request-1'),
+      load: frameLoad,
+    })).resolves.toEqual([cachedAnnotation('annotation-1', 'instance-1', 1)])
+
+    expect(batch).toHaveBeenCalledOnce()
+    expect(frameLoad).not.toHaveBeenCalled()
+  })
+
+  it('exposes all annotations loaded in the request batch across frames', async () => {
+    const manager = new AnnotationLoadManager<ReturnType<typeof cachedAnnotation>>()
+    const first = cachedAnnotation('annotation-1', 'instance-1', 1)
+    const second = cachedAnnotation('annotation-2', 'instance-2', 4)
+
+    await manager.preloadRequest('request-1', async () => [first, second], locateAnnotation)
+
+    expect(manager.getRequestAnnotations('request-1')).toEqual([first, second])
+    expect(manager.getRequestAnnotations('missing-request')).toEqual([])
+  })
+
+  it('keeps the shared batch alive when a viewport changes frames', async () => {
+    const manager = new AnnotationLoadManager<ReturnType<typeof cachedAnnotation>>()
+    const response = deferred<ReturnType<typeof cachedAnnotation>[]>()
+    let batchSignal: AbortSignal | undefined
+    const batch = vi.fn((signal: AbortSignal) => {
+      batchSignal = signal
+      return response.promise
+    })
+    const frameLoad = vi.fn(async () => [])
+    const preload = manager.preloadRequest('request-1', batch, locateAnnotation)
+    const firstViewport = manager.loadVisible(0, {
+      ...currentRequest('instance-1', 1, frameLoad, 'request-1'),
+      load: frameLoad,
+    })
+    manager.cancelViewport(0)
+    const secondViewport = manager.loadVisible(1, {
+      ...currentRequest<ReturnType<typeof cachedAnnotation>>('instance-1', 2, frameLoad, 'request-1'),
+      load: frameLoad,
+    })
+
+    await expect(firstViewport).resolves.toBeNull()
+    expect(batchSignal?.aborted).toBe(false)
+    response.resolve([cachedAnnotation('batch-result', 'instance-1', 2)])
+    await preload
+
+    await expect(secondViewport).resolves.toEqual([
+      cachedAnnotation('batch-result', 'instance-1', 2),
+    ])
+    expect(batch).toHaveBeenCalledOnce()
+    expect(frameLoad).not.toHaveBeenCalled()
+  })
+
+  it('merges confirmed mutations over a batch response that started earlier', async () => {
+    const manager = new AnnotationLoadManager<ReturnType<typeof cachedAnnotation>>()
+    const response = deferred<ReturnType<typeof cachedAnnotation>[]>()
+    const batch = manager.preloadRequest(
+      'request-1',
+      () => response.promise,
+      locateAnnotation,
+    )
+    manager.upsert('request-1', 'instance-1', 1, 'updated', cachedAnnotation('updated', 'instance-1', 1))
+    manager.remove('request-1', 'instance-1', 1, 'deleted')
+    response.resolve([
+      cachedAnnotation('updated', 'instance-1', 1),
+      cachedAnnotation('deleted', 'instance-1', 1),
+      cachedAnnotation('unchanged', 'instance-1', 1),
+    ])
+    await batch
+
+    await expect(manager.loadVisible(0, {
+      ...currentRequest<ReturnType<typeof cachedAnnotation>>('instance-1', 1, async () => [], 'request-1'),
+    })).resolves.toEqual([
+      cachedAnnotation('unchanged', 'instance-1', 1),
+      cachedAnnotation('updated', 'instance-1', 1),
+    ])
+  })
+
+  it('applies confirmed edit, delete, undo and redo changes to the cached frame', async () => {
+    const manager = new AnnotationLoadManager<ReturnType<typeof cachedAnnotation> & { label?: string }>()
+    const original = { ...cachedAnnotation('annotation-1', 'instance-1', 1), label: 'original' }
+    await manager.preloadRequest('request-1', async () => [original], locateAnnotation)
+    const loadFrame = () => manager.loadVisible(0, {
+      ...currentRequest<ReturnType<typeof cachedAnnotation> & { label?: string }>(
+        'instance-1',
+        1,
+        async () => [],
+        'request-1',
+      ),
+    })
+
+    const edited = { ...original, label: 'edited' }
+    manager.upsert('request-1', 'instance-1', 1, original.id, edited)
+    await expect(loadFrame()).resolves.toEqual([edited])
+
+    manager.remove('request-1', 'instance-1', 1, original.id)
+    await expect(loadFrame()).resolves.toEqual([])
+
+    const restored = { ...cachedAnnotation('annotation-restored', 'instance-1', 1), label: 'undo' }
+    manager.upsert('request-1', 'instance-1', 1, restored.id, restored)
+    await expect(loadFrame()).resolves.toEqual([restored])
+
+    manager.remove('request-1', 'instance-1', 1, restored.id)
+    await expect(loadFrame()).resolves.toEqual([])
+  })
+
+  it('does not repopulate cache from a batch response after switching requests', async () => {
+    const manager = new AnnotationLoadManager<ReturnType<typeof cachedAnnotation>>()
+    const oldResponse = deferred<ReturnType<typeof cachedAnnotation>[]>()
+    const oldBatch = manager.preloadRequest('request-old', () => oldResponse.promise, locateAnnotation)
+    const oldResult = oldBatch.catch(() => undefined)
+    manager.clear()
+
+    await manager.preloadRequest(
+      'request-new',
+      async () => [cachedAnnotation('new', 'instance-1', 1)],
+      locateAnnotation,
+    )
+    oldResponse.resolve([cachedAnnotation('stale', 'instance-1', 1)])
+    await oldResult
+
+    await expect(manager.loadVisible(0, {
+      ...currentRequest<ReturnType<typeof cachedAnnotation>>('instance-1', 1, async () => [], 'request-new'),
+    })).resolves.toEqual([cachedAnnotation('new', 'instance-1', 1)])
+  })
+
+  it('keeps batch cache entries separate by interpretation request', async () => {
+    const manager = new AnnotationLoadManager<ReturnType<typeof cachedAnnotation>>()
+    await manager.preloadRequest(
+      'request-1',
+      async () => [cachedAnnotation('first', 'instance-1', 1)],
+      locateAnnotation,
+    )
+    await manager.preloadRequest(
+      'request-2',
+      async () => [cachedAnnotation('second', 'instance-1', 1)],
+      locateAnnotation,
+    )
+
+    await expect(manager.loadVisible(0, {
+      ...currentRequest<ReturnType<typeof cachedAnnotation>>('instance-1', 1, async () => [], 'request-1'),
+    })).resolves.toEqual([cachedAnnotation('first', 'instance-1', 1)])
+    await expect(manager.loadVisible(1, {
+      ...currentRequest<ReturnType<typeof cachedAnnotation>>('instance-1', 1, async () => [], 'request-2'),
+    })).resolves.toEqual([cachedAnnotation('second', 'instance-1', 1)])
+  })
+
+  it('replaces every cached frame with the server state after a request refresh', async () => {
+    const manager = new AnnotationLoadManager<ReturnType<typeof cachedAnnotation>>()
+    await manager.preloadRequest(
+      'request-1',
+      async () => [
+        cachedAnnotation('deleted', 'instance-1', 1),
+        cachedAnnotation('unchanged', 'instance-2', 2),
+      ],
+      locateAnnotation,
+    )
+    manager.replaceRequestAnnotations(
+      'request-1',
+      [cachedAnnotation('unchanged', 'instance-2', 2)],
+      locateAnnotation,
+    )
+
+    await expect(manager.loadVisible(0, {
+      ...currentRequest<ReturnType<typeof cachedAnnotation>>('instance-1', 1, async () => [], 'request-1'),
+    })).resolves.toEqual([])
+    await expect(manager.loadVisible(1, {
+      ...currentRequest<ReturnType<typeof cachedAnnotation>>('instance-2', 2, async () => [], 'request-1'),
+    })).resolves.toEqual([cachedAnnotation('unchanged', 'instance-2', 2)])
+  })
+
+  it('does not restore a deleted annotation from a stale request refresh', async () => {
+    const manager = new AnnotationLoadManager<ReturnType<typeof cachedAnnotation>>()
+    const deleted = cachedAnnotation('deleted', 'instance-1', 1)
+    await manager.preloadRequest('request-1', async () => [deleted], locateAnnotation)
+    manager.remove('request-1', 'instance-1', 1, deleted.id)
+
+    manager.replaceRequestAnnotations('request-1', [deleted], locateAnnotation)
+
+    await expect(manager.loadVisible(0, {
+      ...currentRequest('instance-1', 1, async () => [], 'request-1'),
+    })).resolves.toEqual([])
+  })
+
+  it('allows a failed batch to be retried', async () => {
+    const manager = new AnnotationLoadManager<ReturnType<typeof cachedAnnotation>>()
+    const batch = vi.fn()
+      .mockRejectedValueOnce(new Error('temporary'))
+      .mockResolvedValueOnce([cachedAnnotation('retried', 'instance-1', 1)])
+    await expect(manager.preloadRequest('request-1', batch, locateAnnotation))
+      .rejects.toThrow('temporary')
+    await expect(manager.preloadRequest('request-1', batch, locateAnnotation))
+      .resolves.toBeUndefined()
+    expect(batch).toHaveBeenCalledTimes(2)
   })
 
   it('reuses payloads when revisiting a cached frame', async () => {

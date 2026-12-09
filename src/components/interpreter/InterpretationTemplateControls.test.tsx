@@ -76,8 +76,8 @@ describe('InterpretationTemplateControls', () => {
     vi.restoreAllMocks()
   })
 
-  it('applies a selected template immediately and confirms replacement of existing text', async () => {
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  it('confirms replacement inside the application without invoking a browser dialog', async () => {
+    const confirm = vi.spyOn(window, 'confirm')
     render(<Harness />)
 
     const selector = await screen.findByRole('combobox', { name: 'Select interpretation template' })
@@ -86,18 +86,18 @@ describe('InterpretationTemplateControls', () => {
     expect(screen.getByText('Select interpretation template', { selector: 'label' })).toBeVisible()
     expect(screen.queryByRole('button', { name: 'Use Template' })).not.toBeInTheDocument()
     fireEvent.change(selector, { target: { value: 'template-1' } })
-    expect(confirm).toHaveBeenCalled()
+    expect(await screen.findByRole('alertdialog')).toBeVisible()
+    expect(confirm).not.toHaveBeenCalled()
     expect(reportEditor).toHaveValue('Existing report text')
     expect(selector).toHaveValue('')
 
-    confirm.mockReturnValue(true)
-    fireEvent.change(selector, { target: { value: 'template-1' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Apply template' }))
     expect(reportEditor).toHaveValue(templates[0].content)
     expect(selector).toHaveValue('template-1')
   })
 
   it('restores the previous selection when replacement is cancelled', async () => {
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const confirm = vi.spyOn(window, 'confirm')
     mocks.getTemplates.mockResolvedValue([
       templates[0],
       { ...templates[0], id: 'template-3', name: 'Second template', content: 'Second template content' },
@@ -107,10 +107,13 @@ describe('InterpretationTemplateControls', () => {
     const selector = await screen.findByRole('combobox', { name: 'Select interpretation template' })
     const reportEditor = screen.getByRole('textbox', { name: 'Report editor' })
     fireEvent.change(selector, { target: { value: 'template-1' } })
+    fireEvent.click(await screen.findByRole('button', { name: 'Apply template' }))
     expect(reportEditor).toHaveValue(templates[0].content)
 
-    confirm.mockReturnValue(false)
     fireEvent.change(selector, { target: { value: 'template-3' } })
+    expect(await screen.findByRole('alertdialog')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(confirm).not.toHaveBeenCalled()
     expect(reportEditor).toHaveValue(templates[0].content)
     expect(selector).toHaveValue('template-1')
   })

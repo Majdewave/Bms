@@ -223,6 +223,7 @@ describe('Imaging appointment staff assignment', () => {
     const payload = mocks.updateAppointment.mock.calls[0][1]
     expect(payload.performingTechnicianId).toBe(technician.id)
     expect(payload.staffId).toBeUndefined()
+    expect(payload.isDocumented).toBe(true)
   })
 
   it('does not treat a legacy StaffId as a Technician when editing an imaging appointment', async () => {

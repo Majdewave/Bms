@@ -34,6 +34,9 @@ export interface Appointment {
   isDocumented: boolean
   hasSignedConsent?: boolean
   imagingOrderId?: string | null
+  createdAt?: string
+  performingTechnicianId?: string | null
+  performingTechnicianName?: string | null
 }
 
 export const appointmentsService = {
@@ -84,8 +87,8 @@ export const appointmentsService = {
       queueNumber?: number | null
       roomNumber?: string | null
     }>
-  ): Promise<void> {
-    return await put<void>(`/api/appointments/${id}`, payload)
+  ): Promise<Appointment> {
+    return await put<Appointment>(`/api/appointments/${id}`, payload)
   },
 
   async reorderWaitingQueue(

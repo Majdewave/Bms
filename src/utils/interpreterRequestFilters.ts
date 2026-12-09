@@ -2,11 +2,13 @@ import type { InterpreterRequestListItem } from '@/api/interpreterPortal'
 
 export type InterpreterModalityFilter = 'all' | 'xray' | 'ultrasound' | 'other'
 export type InterpreterDateFilter = 'all' | 'today' | 'thisMonth' | 'custom'
+export type InterpreterQueueFilter = 'new' | 'inProgress' | 'finished'
 
 export interface InterpreterRequestFilters {
   modality: InterpreterModalityFilter
   date: InterpreterDateFilter
   search: string
+  sourceCenter: string
   from: string
   to: string
 }
@@ -30,6 +32,20 @@ const localDateKey = (date: Date) => {
 export const hasOtherInterpreterModalities = (requests: InterpreterRequestListItem[]) =>
   requests.some(request => modalityFamily(request.modality) === 'other')
 
+export const isInInterpreterQueue = (
+  request: InterpreterRequestListItem,
+  filter: InterpreterQueueFilter,
+) => {
+  const isNew = request.status === 'Pending' && request.startedAt === null
+  const isFinished = request.status === 'Completed' &&
+    request.completedAt !== null &&
+    request.hasFinalPdf
+
+  if (filter === 'new') return isNew
+  if (filter === 'finished') return isFinished
+  return !isNew && !isFinished
+}
+
 export const filterInterpreterRequests = (
   requests: InterpreterRequestListItem[],
   filters: InterpreterRequestFilters,
@@ -46,8 +62,12 @@ export const filterInterpreterRequests = (
       return false
     }
 
+    if (filters.sourceCenter && request.sourceCenterName !== filters.sourceCenter) {
+      return false
+    }
+
     if (search) {
-      const searchableText = `${request.clientDisplayName} ${request.accessionNumber}`
+      const searchableText = `${request.clientDisplayName} ${request.patientIdNumber ?? ''} ${request.accessionNumber} ${request.sourceCenterName}`
         .toLocaleLowerCase(locale)
       if (!searchableText.includes(search)) return false
     }

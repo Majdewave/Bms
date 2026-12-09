@@ -3,6 +3,7 @@ import type { InterpreterRequestListItem } from '@/api/interpreterPortal'
 import {
   filterInterpreterRequests,
   hasOtherInterpreterModalities,
+  isInInterpreterQueue,
   type InterpreterRequestFilters,
 } from './interpreterRequestFilters'
 
@@ -12,6 +13,7 @@ const request = (
   requestedAt: string,
   clientDisplayName = 'Patient',
   accessionNumber = `ACC-${id}`,
+  sourceCenterName = 'North Imaging',
 ): InterpreterRequestListItem => ({
   id,
   imagingOrderId: `order-${id}`,
@@ -20,10 +22,19 @@ const request = (
   modality,
   clientId: `client-${id}`,
   clientDisplayName,
+  sourceCenterName,
+  patientIdNumber: null,
+  scheduledStartTime: requestedAt,
+  referringDoctorName: null,
+  seriesCount: 0,
+  imageCount: 0,
+  hasFinalPdf: false,
+  hasAttachedDocuments: false,
   status: 'Pending',
   requestedAt,
   startedAt: null,
   completedAt: null,
+  sentToClientAt: null,
 })
 
 const localIso = (year: number, month: number, day: number, hour = 12) =>
@@ -33,6 +44,7 @@ const defaults: InterpreterRequestFilters = {
   modality: 'all',
   date: 'all',
   search: '',
+  sourceCenter: '',
   from: '',
   to: '',
 }
@@ -43,7 +55,7 @@ describe('interpreter request filters', () => {
     request('dx', 'DX', localIso(2026, 3, 10), 'Gabi Cohen', 'DX-1001'),
     request('dr', 'DR', localIso(2026, 3, 15), 'Gabi Levi', 'DR-2002'),
     request('cr', 'CR', localIso(2026, 3, 20), 'Alex Cohen', 'CR-3003'),
-    request('us', 'US', localIso(2026, 3, 15), 'Mira Cohen', 'US-4004'),
+    request('us', 'US', localIso(2026, 3, 15), 'Mira Cohen', 'US-4004', 'South Imaging'),
     request('ct', 'CT', localIso(2026, 2, 28), 'Pat Davis', 'CT-5005'),
   ]
 
@@ -84,6 +96,60 @@ describe('interpreter request filters', () => {
       .map(item => item.id)).toEqual(['dx', 'dr'])
     expect(filterInterpreterRequests(requests, { ...defaults, search: '100' }, now)
       .map(item => item.id)).toEqual(['dx'])
+  })
+
+  it('searches patient identifiers as strings and preserves leading zeros', () => {
+    const withPatientId = {
+      ...requests[0],
+      patientIdNumber: '001234567',
+    }
+
+    expect(filterInterpreterRequests([withPatientId], { ...defaults, search: '00123' }, now)
+      .map(item => item.patientIdNumber)).toEqual(['001234567'])
+  })
+
+  it('filters by sending center', () => {
+    expect(filterInterpreterRequests(requests, {
+      ...defaults,
+      sourceCenter: 'South Imaging',
+    }, now).map(item => item.id)).toEqual(['us'])
+  })
+
+  it('maps queue filters to started work, completion, final PDF, and delivery', () => {
+    const newRequest = request('new', 'DX', localIso(2026, 3, 10))
+    const startedRequest = {
+      ...request('started', 'DX', localIso(2026, 3, 11)),
+      status: 'Pending' as const,
+      startedAt: localIso(2026, 3, 12),
+    }
+    const inProgressRequest = {
+      ...request('progress', 'DX', localIso(2026, 3, 12)),
+      status: 'InProgress' as const,
+      startedAt: localIso(2026, 3, 12),
+    }
+    const completedButNotSent = {
+      ...request('completed', 'DX', localIso(2026, 3, 13)),
+      status: 'Completed' as const,
+      startedAt: localIso(2026, 3, 12),
+      completedAt: localIso(2026, 3, 13),
+      hasFinalPdf: true,
+    }
+    const sent = {
+      ...completedButNotSent,
+      id: 'sent',
+      sentToClientAt: localIso(2026, 3, 14),
+    }
+
+    expect(isInInterpreterQueue(newRequest, 'new')).toBe(true)
+    expect(isInInterpreterQueue(startedRequest, 'inProgress')).toBe(true)
+    expect(isInInterpreterQueue(inProgressRequest, 'inProgress')).toBe(true)
+    expect(isInInterpreterQueue(completedButNotSent, 'finished')).toBe(true)
+    expect(isInInterpreterQueue(completedButNotSent, 'inProgress')).toBe(false)
+    expect(isInInterpreterQueue(sent, 'finished')).toBe(true)
+    expect(isInInterpreterQueue({
+      ...sent,
+      hasFinalPdf: false,
+    }, 'finished')).toBe(false)
   })
 
   it('combines search, modality, and date filters', () => {

@@ -1,10 +1,12 @@
-﻿import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { ToastContainer } from 'react-toastify'
 import { ClipboardList, LogOut, Menu, UserRound, X } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import { useTranslation } from 'react-i18next'
 import LanguageSwitcher from '@/components/LanguageSwitcher'
 import InterpretationTemplateManager from '@/components/interpreter/InterpretationTemplateManager'
+import { getInterpreterMediaPreloadManager } from '@/pages/interpreter/interpreterMediaPreloadManager'
 
 export default function InterpreterLayout() {
   const { user, logout } = useAuth()
@@ -14,6 +16,14 @@ export default function InterpreterLayout() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const isRTL = i18n.dir() === 'rtl'
   const isProfileRoute = location.pathname === '/interpreter/profile'
+  const isViewerRoute = location.pathname.startsWith('/interpreter/requests/')
+  const tenantId = user?.businessId ?? localStorage.getItem('tenantId') ?? ''
+
+  useEffect(() => {
+    const mediaPreloadManager = getInterpreterMediaPreloadManager()
+    mediaPreloadManager.setScope(user?.id, tenantId)
+    return () => mediaPreloadManager.clear()
+  }, [tenantId, user?.id])
 
   const handleLogout = () => {
     setMobileMenuOpen(false)
@@ -22,8 +32,8 @@ export default function InterpreterLayout() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50" dir={isRTL ? 'rtl' : 'ltr'}>
-      <header className="border-b border-slate-200 bg-white">
+    <div className={`min-h-screen bg-slate-50 ${isViewerRoute ? 'flex h-screen flex-col overflow-hidden' : ''}`} dir={isRTL ? 'rtl' : 'ltr'}>
+      <header className="shrink-0 border-b border-slate-200 bg-white">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
           <div className="flex items-center gap-3">
             <img
@@ -122,8 +132,19 @@ export default function InterpreterLayout() {
         )}
       </header>
 
-      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
+      <main
+        data-interpreter-viewer-surface=""
+        className={isViewerRoute
+          ? 'min-h-0 flex-1 overflow-hidden [&:fullscreen]:h-screen [&:fullscreen]:w-screen'
+          : 'mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8'}
+      >
         <Outlet />
+        <ToastContainer
+          containerId="interpreter-viewer"
+          position="top-center"
+          newestOnTop
+          limit={4}
+        />
       </main>
     </div>
   )

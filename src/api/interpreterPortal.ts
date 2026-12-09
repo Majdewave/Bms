@@ -18,10 +18,19 @@ export interface InterpreterRequestListItem {
   modality: string
   clientId: string
   clientDisplayName: string
+  sourceCenterName: string
+  patientIdNumber: string | null
+  scheduledStartTime: string
+  referringDoctorName: string | null
+  seriesCount: number
+  imageCount: number
+  hasFinalPdf: boolean
+  hasAttachedDocuments: boolean
   status: InterpretationRequestStatus
   requestedAt: string
   startedAt: string | null
   completedAt: string | null
+  sentToClientAt: string | null
 }
 
 type ForbiddenApiResponse = {
@@ -48,10 +57,23 @@ function isInterpreterRequestListItem(value: unknown): value is InterpreterReque
     typeof item.modality === 'string' &&
     typeof item.clientId === 'string' &&
     typeof item.clientDisplayName === 'string' &&
+    typeof item.sourceCenterName === 'string' &&
+    (item.patientIdNumber === null || typeof item.patientIdNumber === 'string') &&
+    typeof item.scheduledStartTime === 'string' &&
+    (item.referringDoctorName === null || typeof item.referringDoctorName === 'string') &&
+    typeof item.seriesCount === 'number' &&
+    Number.isInteger(item.seriesCount) &&
+    item.seriesCount >= 0 &&
+    typeof item.imageCount === 'number' &&
+    Number.isInteger(item.imageCount) &&
+    item.imageCount >= 0 &&
+    typeof item.hasFinalPdf === 'boolean' &&
+    typeof item.hasAttachedDocuments === 'boolean' &&
     (item.status === 'Pending' || item.status === 'InProgress' || item.status === 'Completed') &&
     typeof item.requestedAt === 'string' &&
     (item.startedAt === null || typeof item.startedAt === 'string') &&
-    (item.completedAt === null || typeof item.completedAt === 'string')
+    (item.completedAt === null || typeof item.completedAt === 'string') &&
+    (item.sentToClientAt === null || typeof item.sentToClientAt === 'string')
 }
 
 function isInterpreterRequestList(value: unknown): value is InterpreterRequestListItem[] {
@@ -90,7 +112,14 @@ export interface InterpreterReport {
   updatedAt: string | null
 }
 
-export type InterpretationContentFormat = 'PlainText' | 'Html'
+export interface DeletedInterpretationMeasurement {
+  id: string
+  imagingInstanceId: string
+  frameNumber: number
+  annotationUid: string
+}
+
+export type InterpretationContentFormat = 'PlainText' | 'Html' | 'Structured'
 
 export interface InterpreterCase {
   requestId: string
@@ -113,6 +142,7 @@ export interface InterpreterCase {
   studyInstanceUID: string
   studyStatus: string
   receivedAt: string
+  performedAt?: string | null
 
   referral: InterpreterReferralMetadata | null
   series: InterpreterSeries[]
@@ -211,6 +241,16 @@ export function getInstanceAnnotations(
   )
 }
 
+export function getInterpretationAnnotations(
+  requestId: string,
+  signal?: AbortSignal,
+) {
+  return apiClient.get<ImagingAnnotation[]>(
+    `/api/interpreter/interpretation-requests/${requestId}/annotations`,
+    { signal },
+  )
+}
+
 export function createInstanceMarker(
   requestId: string,
   instanceId: string,
@@ -233,27 +273,66 @@ export function updateInstanceMarker(
   )
 }
 
+export function createInterpretationMeasurement(
+  requestId: string,
+  request: CreateImagingAnnotationRequest,
+) {
+  return apiClient.post<ImagingAnnotation>(
+    `/api/interpreter/interpretation-requests/${requestId}/measurement-annotations`,
+    request,
+  )
+}
+
+export function updateInterpretationMeasurement(
+  requestId: string,
+  annotationId: string,
+  request: UpdateImagingAnnotationRequest,
+) {
+  return apiClient.put<ImagingAnnotation>(
+    `/api/interpreter/interpretation-requests/${requestId}/measurement-annotations/${annotationId}`,
+    request,
+  )
+}
+
 export function deleteInstanceMarker(requestId: string, annotationId: string) {
   return apiClient.delNoContent(
     `/api/interpreter/interpretation-requests/${requestId}/annotations/${annotationId}`,
   )
 }
 
+export function deleteInterpretationMeasurement(
+  requestId: string,
+  annotationId: string,
+) {
+  return apiClient.del<DeletedInterpretationMeasurement | undefined>(
+    `/api/interpreter/interpretation-requests/${requestId}/measurement-annotations/${annotationId}`,
+  )
+}
+
+export function deleteInterpretationMeasurements(requestId: string) {
+  return apiClient.del<DeletedInterpretationMeasurement[] | undefined>(
+    `/api/interpreter/interpretation-requests/${requestId}/measurement-annotations`,
+  )
+}
+
 export function saveInterpretationReport(
   requestId: string,
   content: string,
-  contentFormat?: InterpretationContentFormat
+  contentFormat?: InterpretationContentFormat,
+  onRequestSent?: () => void,
 ) {
   return apiClient.put<InterpreterReport>(
     `/api/interpreter/interpretation-requests/${requestId}/report`,
     {
       content,
       ...(contentFormat ? { contentFormat } : {}),
-    }
+    },
+    false,
+    onRequestSent,
   )
 }
 
-export function completeInterpretation(requestId: string) {
+export function completeInterpretation(requestId: string, onRequestSent?: () => void) {
   return apiClient.post<{
     requestId: string
     status: InterpretationRequestStatus
@@ -261,7 +340,9 @@ export function completeInterpretation(requestId: string) {
     completedAt: string
   }>(
     `/api/interpreter/interpretation-requests/${requestId}/complete`,
-    {}
+    {},
+    false,
+    onRequestSent,
   )
 }
 

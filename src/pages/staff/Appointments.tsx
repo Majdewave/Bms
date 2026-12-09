@@ -12,6 +12,8 @@ import { useTenant } from '@/contexts/TenantContext'
 import { useFeatures } from '@/contexts/FeatureContext'
 import { queueDisplayApi } from '@/api/queueDisplay'
 import { getDepartmentFeatureEnabled } from '@/api/departmentFeatureCheck'
+import { useAppointmentsRefresh } from '@/hooks/useAppointmentsRefresh'
+import { useAppointmentStatusActions } from '@/hooks/useAppointmentStatusActions'
 
 type AppointmentRow = Appointment
 
@@ -23,7 +25,10 @@ export default function AdminAppointments() {
   const { features } = useFeatures()
 
   const [appointments, setAppointments] = useState<AppointmentRow[]>([])
-  const [loading, setLoading] = useState(true)
+  const { initialLoading, backgroundRefreshing, loadData } =
+    useAppointmentsRefresh(setAppointments)
+  const { updateStatus, isAppointmentPending, isActionPending } =
+    useAppointmentStatusActions(appointments, setAppointments)
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<'all' | 'Scheduled' | 'Waiting' | 'InProgress' | 'Completed' | 'Cancelled' | 'NoShow'>('all')
   const [departmentFilter, setDepartmentFilter] = useState('all')
@@ -99,25 +104,6 @@ export default function AdminAppointments() {
   const waitingCount = waitingList.length
 
   
-  // --- Status Actions ---
-  const updateStatus = async (id: string, status: string) => {
-    try {
-      // If setting to inprogress, auto-complete any other inprogress
-      if (status === 'InProgress') {
-        const currentInProgress = appointments.find((a) => isInProgressStatus(a.status) && a.id !== id)
-        if (currentInProgress) {
-          await appointmentsService.updateAppointment(currentInProgress.id, { status: 'Completed' })
-        }
-      }
-      await appointmentsService.updateAppointment(id, {
-        status,
-      })
-      loadData()
-    } catch (e) {
-      // Optionally show error
-    }
-  }
-
   const reorderActiveQueue = async (targetAppointmentId: string) => {
     if (!draggedActiveId || draggedActiveId === targetAppointmentId) {
       return
@@ -209,8 +195,8 @@ const markNotDocumented = async (appointment: Appointment) => {
       navigate('/unauthorized')
       return
     }
-    loadData()
-  }, [hasPermission, navigate])
+    loadData(true)
+  }, [hasPermission, navigate, loadData])
 
   // --- SignalR Real-time Updates ---
 
@@ -245,21 +231,8 @@ const markNotDocumented = async (appointment: Appointment) => {
         connection.off('QueueReordered', handleAppointmentUpdated)
         connection.off('WaitingQueueReordered', handleAppointmentUpdated)
       }
-    }, [])
+    }, [loadData])
       
-  const loadData = async () => {
-    setLoading(true)
-    try {
-      const result = await appointmentsService.getAppointments()
-      const rows = result?.data ?? []
-      setAppointments(rows)
-    } catch (error) {
-      console.error(error)
-    } finally {
-      setLoading(false)
-    }
-  }
-
   // Resolve notDocumentedEnabled per distinct department present in the loaded appointments (fetched once per department, not per row).
   useEffect(() => {
     const distinctDepartmentKeys = Array.from(
@@ -449,7 +422,7 @@ const historyAppointments = filteredAppointments
 }
 
   const renderAppointmentsTable = (rows: AppointmentRow[]) => {
-    if (loading) {
+    if (initialLoading) {
       return (
         <div className="p-12 text-center">
           <div className="animate-spin w-8 h-8 border-4 border-primary border-t-transparent rounded-full mx-auto"></div>
@@ -591,19 +564,44 @@ const historyAppointments = filteredAppointments
                 {/* Action buttons */}
                 <div className="flex items-center gap-2 flex-wrap">
                   {appointment.status === 'Scheduled' && (
-                    <ActionButton type="arrived" onClick={() => updateStatus(appointment.id, 'Waiting')} />
+                    <ActionButton
+                      type="arrived"
+                      disabled={isAppointmentPending(appointment.id)}
+                      loading={isActionPending(appointment.id, 'arrived')}
+                      onClick={() => updateStatus(appointment.id, 'Waiting', 'arrived')}
+                    />
                   )}
                   {appointment.status === 'Waiting' && (
-                    <ActionButton type="start" onClick={() => updateStatus(appointment.id, 'InProgress')} />
+                    <ActionButton
+                      type="start"
+                      disabled={isAppointmentPending(appointment.id)}
+                      loading={isActionPending(appointment.id, 'start')}
+                      onClick={() => updateStatus(appointment.id, 'InProgress', 'start')}
+                    />
                   )}
                   {appointment.status === 'InProgress' && (
-                    <ActionButton type="complete" onClick={() => updateStatus(appointment.id, 'Completed')} />
+                    <ActionButton
+                      type="complete"
+                      disabled={isAppointmentPending(appointment.id)}
+                      loading={isActionPending(appointment.id, 'complete')}
+                      onClick={() => updateStatus(appointment.id, 'Completed', 'complete')}
+                    />
                   )}
                   {appointment.status !== 'Cancelled' && appointment.status !== 'Completed' && (
-                    <ActionButton type="cancel" onClick={() => updateStatus(appointment.id, 'Cancelled')} />
+                    <ActionButton
+                      type="cancel"
+                      disabled={isAppointmentPending(appointment.id)}
+                      loading={isActionPending(appointment.id, 'cancel')}
+                      onClick={() => updateStatus(appointment.id, 'Cancelled', 'cancel')}
+                    />
                   )}
                   {appointment.status !== 'NoShow' && appointment.status !== 'Completed' && (
-                    <ActionButton type="noshow" onClick={() => updateStatus(appointment.id, 'NoShow')} />
+                    <ActionButton
+                      type="noshow"
+                      disabled={isAppointmentPending(appointment.id)}
+                      loading={isActionPending(appointment.id, 'noshow')}
+                      onClick={() => updateStatus(appointment.id, 'NoShow', 'noshow')}
+                    />
                   )}
                   {isNotDocumentedEnabledForAppointment(appointment) &&
                     appointment.status === 'Completed' &&
@@ -777,31 +775,41 @@ const historyAppointments = filteredAppointments
                       {appointment.status === 'Scheduled' && (
                         <ActionButton
                           type="arrived"
-                          onClick={() => updateStatus(appointment.id, 'Waiting')}
+                          disabled={isAppointmentPending(appointment.id)}
+                          loading={isActionPending(appointment.id, 'arrived')}
+                          onClick={() => updateStatus(appointment.id, 'Waiting', 'arrived')}
                         />
                       )}
                       {appointment.status === 'Waiting' && (
                         <ActionButton
                           type="start"
-                          onClick={() => updateStatus(appointment.id, 'InProgress')}
+                          disabled={isAppointmentPending(appointment.id)}
+                          loading={isActionPending(appointment.id, 'start')}
+                          onClick={() => updateStatus(appointment.id, 'InProgress', 'start')}
                         />
                       )}
                       {appointment.status === 'InProgress' && (
                         <ActionButton
                           type="complete"
-                          onClick={() => updateStatus(appointment.id, 'Completed')}
+                          disabled={isAppointmentPending(appointment.id)}
+                          loading={isActionPending(appointment.id, 'complete')}
+                          onClick={() => updateStatus(appointment.id, 'Completed', 'complete')}
                         />
                       )}
                       {appointment.status !== 'Cancelled' && appointment.status !== 'Completed' && (
                         <ActionButton
                           type="cancel"
-                          onClick={() => updateStatus(appointment.id, 'Cancelled')}
+                          disabled={isAppointmentPending(appointment.id)}
+                          loading={isActionPending(appointment.id, 'cancel')}
+                          onClick={() => updateStatus(appointment.id, 'Cancelled', 'cancel')}
                         />
                       )}
                       {appointment.status !== 'NoShow' && appointment.status !== 'Completed' && (
                         <ActionButton
                           type="noshow"
-                          onClick={() => updateStatus(appointment.id, 'NoShow')}
+                          disabled={isAppointmentPending(appointment.id)}
+                          loading={isActionPending(appointment.id, 'noshow')}
+                          onClick={() => updateStatus(appointment.id, 'NoShow', 'noshow')}
                         />
                       )}
                       {isNotDocumentedEnabledForAppointment(appointment) &&
@@ -977,7 +985,7 @@ const historyAppointments = filteredAppointments
       </div>
 
       {/* Table */}
-      <div className="card overflow-hidden">
+      <div className="card overflow-hidden" aria-busy={initialLoading || backgroundRefreshing}>
         {renderAppointmentsTable(activeAppointments)}
       </div>
 
@@ -1004,7 +1012,7 @@ transition
       {showHistory && (
         <div className="space-y-3">
           <h3 className="text-lg font-semibold text-slate-800">היסטוריה</h3>
-          <div className="card overflow-hidden">
+          <div className="card overflow-hidden" aria-busy={initialLoading || backgroundRefreshing}>
             {renderAppointmentsTable(historyAppointments)}
           </div>
         </div>
@@ -1013,7 +1021,7 @@ transition
       {showCreateModal && (
         <CreateAppointmentModal
           onClose={() => setShowCreateModal(false)}
-          onSuccess={loadData}
+          onSuccess={() => loadData()}
         />
       )}
 

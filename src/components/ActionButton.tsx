@@ -1,12 +1,14 @@
-import { Check, X, UserCheck, Play } from 'lucide-react'
+import { Check, X, UserCheck, Play, Loader2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 type Props = {
   type: 'arrived' | 'start' | 'complete' | 'cancel' | 'noshow' | 'notDocumented'
   onClick: () => void
+  disabled?: boolean
+  loading?: boolean
 }
 
-export default function ActionButton({ type, onClick }: Props) {
+export default function ActionButton({ type, onClick, disabled = false, loading = false }: Props) {
   const { t } = useTranslation()
 
   const config = {
@@ -47,9 +49,11 @@ export default function ActionButton({ type, onClick }: Props) {
   return (
     <button
       onClick={onClick}
-      className={`flex items-center gap-1 px-3 py-1.5 rounded-lg text-sm font-semibold transition ${item.className}`}
+      disabled={disabled || loading}
+      aria-busy={loading || undefined}
+      className={`flex items-center gap-1 px-3 py-1.5 rounded-lg text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-60 ${item.className}`}
     >
-      {item.icon}
+      {loading ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : item.icon}
       {item.label}
     </button>
   )

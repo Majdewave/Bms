@@ -299,7 +299,7 @@ export default function Login() {
         <div className="relative z-10">
           <div className="mb-12">
             {/* Professional Logo */}
-             <img src="/clienta-logo-white.png" alt="Clienta" className="h-10 mb-2" />
+             <img src="/clienta-logo-white.png" alt="Clienta" className="h-16 mb-2" />
             <div className="text-xs text-gray-500 mb-8">A product of digitalpenpro.com</div>
           </div>
 

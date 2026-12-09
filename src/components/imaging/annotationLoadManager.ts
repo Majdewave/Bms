@@ -27,6 +27,14 @@ export const applyAnnotationsIfCurrent = <T>(
   return true
 }
 
+export const resolveAnnotationRequestIdForInstance = (
+  instanceId: string,
+  resolveRequestId?: (instanceId: string) => string | null,
+  fallbackRequestId?: string,
+): string | null => resolveRequestId
+  ? resolveRequestId(instanceId)
+  : fallbackRequestId ?? null
+
 interface RequestConsumer {
   cancel: () => void
 }
@@ -45,7 +53,18 @@ interface ViewportLoad<T> {
   promise: Promise<T[] | null>
 }
 
+interface AnnotationBatchRequest {
+  controller: AbortController
+  promise: Promise<void>
+}
+
+interface AnnotationBatchLocation {
+  instanceId: string
+  frameNumber: number
+}
+
 export interface VisibleAnnotationRequest<T> {
+  requestId?: string
   instanceId: string
   frameNumber: number
   cinePlaying: boolean
@@ -57,6 +76,79 @@ export class AnnotationLoadManager<T> {
   private readonly payloads = new Map<string, T[]>()
   private readonly inFlight = new Map<string, InFlightRequest<T>>()
   private readonly viewportLoads = new Map<number, ViewportLoad<T>>()
+  private readonly batchRequests = new Map<string, AnnotationBatchRequest>()
+  private readonly batchLoaders = new Map<string, {
+    load: (signal: AbortSignal) => Promise<T[]>
+    locate: (annotation: T) => AnnotationBatchLocation
+  }>()
+  private readonly loadedBatchRequestIds = new Set<string>()
+  private readonly overlays = new Map<string, Map<string, T | null>>()
+  private readonly requestFrameKeys = new Map<string, Set<string>>()
+
+  preloadRequest(
+    requestId: string,
+    load: (signal: AbortSignal) => Promise<T[]>,
+    locate: (annotation: T) => AnnotationBatchLocation,
+  ): Promise<void> {
+    this.batchLoaders.set(requestId, { load, locate })
+    if (this.loadedBatchRequestIds.has(requestId)) return Promise.resolve()
+    const activeRequest = this.batchRequests.get(requestId)
+    if (activeRequest) return activeRequest.promise
+
+    const controller = new AbortController()
+    let rejectCancellation!: (error: unknown) => void
+    const cancellation = new Promise<T[]>((_resolve, reject) => {
+      rejectCancellation = reject
+    })
+    const abortRequest = () => rejectCancellation(new AnnotationLoadCancelledError())
+    controller.signal.addEventListener('abort', abortRequest, { once: true })
+
+    const request: AnnotationBatchRequest = {
+      controller,
+      promise: Promise.resolve(),
+    }
+    request.promise = Promise.race([
+      Promise.resolve().then(() => load(controller.signal)),
+      cancellation,
+    ]).then((annotations) => {
+      if (controller.signal.aborted || this.batchRequests.get(requestId) !== request) {
+        throw new AnnotationLoadCancelledError()
+      }
+
+      const grouped = new Map<string, T[]>()
+      annotations.forEach((annotation) => {
+        const location = locate(annotation)
+        const key = this.createKey(requestId, location.instanceId, location.frameNumber)
+        const values = grouped.get(key) ?? []
+        values.push(annotation)
+        grouped.set(key, values)
+      })
+
+      const keys = new Set([
+        ...(this.requestFrameKeys.get(requestId) ?? []),
+        ...grouped.keys(),
+      ])
+      keys.forEach((key) => {
+        this.payloads.set(key, this.applyOverlays(key, grouped.get(key) ?? []))
+      })
+      this.requestFrameKeys.set(requestId, keys)
+      this.loadedBatchRequestIds.add(requestId)
+    }).finally(() => {
+      controller.signal.removeEventListener('abort', abortRequest)
+      if (this.batchRequests.get(requestId) === request) {
+        this.batchRequests.delete(requestId)
+      }
+    })
+
+    this.batchRequests.set(requestId, request)
+    void request.promise.catch(() => undefined)
+    return request.promise
+  }
+
+  getRequestAnnotations(requestId: string): T[] {
+    return [...(this.requestFrameKeys.get(requestId) ?? [])]
+      .flatMap((key) => this.payloads.get(key) ?? [])
+  }
 
   loadVisible(
     viewportIndex: number,
@@ -69,7 +161,9 @@ export class AnnotationLoadManager<T> {
 
     if (!request.isCurrent()) return Promise.resolve(null)
 
-    const key = this.createKey(request.instanceId, request.frameNumber)
+    const requestId = request.requestId ?? ''
+    const key = this.createKey(requestId, request.instanceId, request.frameNumber)
+    this.trackRequestFrame(requestId, key)
     const previous = this.viewportLoads.get(viewportIndex)
     if (previous?.key === key) return previous.promise
 
@@ -82,11 +176,11 @@ export class AnnotationLoadManager<T> {
     }
     this.viewportLoads.set(viewportIndex, viewportLoad)
 
-    viewportLoad.promise = this.getOrLoad(
-      key,
-      controller.signal,
-      request.load,
-    ).then((annotations) => {
+    const loadPromise = requestId && this.batchLoaders.has(requestId)
+      ? this.loadFromBatchOrFallback(requestId, key, controller.signal, request)
+      : this.getOrLoad(key, controller.signal, request.load)
+
+    viewportLoad.promise = loadPromise.then((annotations) => {
       if (
         controller.signal.aborted
         || this.viewportLoads.get(viewportIndex) !== viewportLoad
@@ -114,9 +208,93 @@ export class AnnotationLoadManager<T> {
     load.controller.abort()
   }
 
-  invalidate(instanceId: string, frameNumber: number): void {
-    const key = this.createKey(instanceId, frameNumber)
+  cancelAllViewports(): void {
+    for (const viewportIndex of this.viewportLoads.keys()) {
+      this.cancelViewport(viewportIndex)
+    }
+  }
+
+  upsert(
+    requestId: string,
+    instanceId: string,
+    frameNumber: number,
+    annotationId: string,
+    annotation: T,
+  ): void {
+    const key = this.createKey(requestId, instanceId, frameNumber)
+    this.trackRequestFrame(requestId, key)
+    const overlay = this.overlays.get(key) ?? new Map<string, T | null>()
+    overlay.set(annotationId, annotation)
+    this.overlays.set(key, overlay)
+    const current = this.payloads.get(key)
+    if (current) this.payloads.set(key, this.applyOverlays(key, current))
+  }
+
+  remove(
+    requestId: string,
+    instanceId: string,
+    frameNumber: number,
+    annotationId: string,
+  ): void {
+    const key = this.createKey(requestId, instanceId, frameNumber)
+    this.trackRequestFrame(requestId, key)
+    const overlay = this.overlays.get(key) ?? new Map<string, T | null>()
+    overlay.set(annotationId, null)
+    this.overlays.set(key, overlay)
+    const current = this.payloads.get(key)
+    if (current) this.payloads.set(key, this.applyOverlays(key, current))
+  }
+
+  replaceRequestAnnotations(
+    requestId: string,
+    annotations: T[],
+    locate: (annotation: T) => AnnotationBatchLocation,
+  ): void {
+    const grouped = new Map<string, T[]>()
+    annotations.forEach((annotation) => {
+      const location = locate(annotation)
+      const key = this.createKey(requestId, location.instanceId, location.frameNumber)
+      const values = grouped.get(key) ?? []
+      values.push(annotation)
+      grouped.set(key, values)
+    })
+
+    const keys = new Set([
+      ...(this.requestFrameKeys.get(requestId) ?? []),
+      ...grouped.keys(),
+    ])
+    const batchRequest = this.batchRequests.get(requestId)
+    if (batchRequest) {
+      this.batchRequests.delete(requestId)
+      batchRequest.controller.abort()
+    }
+
+    this.viewportLoads.forEach((load, viewportIndex) => {
+      if (keys.has(load.key)) this.cancelViewport(viewportIndex)
+    })
+    keys.forEach((key) => {
+      const request = this.inFlight.get(key)
+      if (request) {
+        this.inFlight.delete(key)
+        request.controller.abort()
+      }
+      const tombstones = Array.from(this.overlays.get(key) ?? [])
+        .filter(([, annotation]) => annotation === null)
+      if (tombstones.length > 0) {
+        this.overlays.set(key, new Map(tombstones))
+      } else {
+        this.overlays.delete(key)
+      }
+      this.payloads.set(key, this.applyOverlays(key, grouped.get(key) ?? []))
+    })
+    this.requestFrameKeys.set(requestId, keys)
+    this.loadedBatchRequestIds.add(requestId)
+  }
+
+  invalidate(instanceId: string, frameNumber: number, requestId = ''): void {
+    const key = this.createKey(requestId, instanceId, frameNumber)
     this.payloads.delete(key)
+    this.overlays.delete(key)
     const request = this.inFlight.get(key)
     if (!request) return
     this.inFlight.delete(key)
@@ -125,17 +303,90 @@ export class AnnotationLoadManager<T> {
 
   clear(): void {
     this.payloads.clear()
-    for (const viewportIndex of this.viewportLoads.keys()) {
-      this.cancelViewport(viewportIndex)
-    }
+    this.cancelAllViewports()
     for (const request of this.inFlight.values()) {
       request.controller.abort()
     }
     this.inFlight.clear()
+    for (const request of this.batchRequests.values()) {
+      request.controller.abort()
+    }
+    this.batchRequests.clear()
+    this.batchLoaders.clear()
+    this.loadedBatchRequestIds.clear()
+    this.overlays.clear()
+    this.requestFrameKeys.clear()
   }
 
-  private createKey(instanceId: string, frameNumber: number): string {
-    return JSON.stringify([instanceId, frameNumber])
+  private createKey(requestId: string, instanceId: string, frameNumber: number): string {
+    return JSON.stringify([requestId, instanceId, frameNumber])
+  }
+
+  private trackRequestFrame(requestId: string, key: string): void {
+    const keys = this.requestFrameKeys.get(requestId) ?? new Set<string>()
+    keys.add(key)
+    this.requestFrameKeys.set(requestId, keys)
+  }
+
+  private applyOverlays(key: string, annotations: T[]): T[] {
+    const overlay = this.overlays.get(key)
+    if (!overlay) return annotations
+    const merged = annotations.filter((annotation) => {
+      const id = (annotation as { id?: string }).id
+      return id === undefined || !overlay.has(id)
+    })
+    overlay.forEach((annotation, id) => {
+      if (annotation !== null && !merged.some((item) => (item as { id?: string }).id === id)) {
+        merged.push(annotation)
+      }
+    })
+    return merged
+  }
+
+  private async loadFromBatchOrFallback(
+    requestId: string,
+    key: string,
+    signal: AbortSignal,
+    request: VisibleAnnotationRequest<T>,
+  ): Promise<T[]> {
+    const batchLoader = this.batchLoaders.get(requestId)
+    if (!batchLoader) return this.getOrLoad(key, signal, request.load)
+
+    try {
+      if (!this.loadedBatchRequestIds.has(requestId)) {
+        await this.waitForBatch(
+          this.preloadRequest(requestId, batchLoader.load, batchLoader.locate),
+          signal,
+        )
+      }
+      if (signal.aborted) throw new AnnotationLoadCancelledError()
+      return this.payloads.get(key) ?? []
+    } catch (error) {
+      if (isAnnotationLoadCancellation(error) || signal.aborted) throw error
+      return this.getOrLoad(key, signal, request.load)
+    }
+  }
+
+  private waitForBatch(promise: Promise<void>, signal: AbortSignal): Promise<void> {
+    if (signal.aborted) return Promise.reject(new AnnotationLoadCancelledError())
+    return new Promise<void>((resolve, reject) => {
+      const cleanup = () => signal.removeEventListener('abort', cancel)
+      const cancel = () => {
+        cleanup()
+        reject(new AnnotationLoadCancelledError())
+      }
+      signal.addEventListener('abort', cancel, { once: true })
+      promise.then(
+        () => {
+          cleanup()
+          resolve()
+        },
+        (error: unknown) => {
+          cleanup()
+          reject(error)
+        },
+      )
+    })
   }
 
   private getOrLoad(
@@ -183,8 +434,9 @@ export class AnnotationLoadManager<T> {
       ) {
         throw new AnnotationLoadCancelledError()
       }
-      this.payloads.set(key, annotations)
-      return annotations
+      const mergedAnnotations = this.applyOverlays(key, annotations)
+      this.payloads.set(key, mergedAnnotations)
+      return mergedAnnotations
     }).finally(() => {
       request.settled = true
       controller.signal.removeEventListener('abort', abortRequest)

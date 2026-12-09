@@ -21,6 +21,7 @@ import ClientBeforeAfterPhotos from '@/components/ClientBeforeAfterPhotos'
 import DicomViewerErrorBoundary from '@/components/imaging/DicomViewerErrorBoundary'
 import { consentsApi, type SignedConsent } from '@/api/consents'
 import { getImagingModalityLabel } from '@/utils/imaging'
+import { interpretationReportDisplayText } from './interpretationReportDisplay'
 import {
   createInterpretationRequest,
   getInterpretationRequest,
@@ -30,7 +31,6 @@ import {
   type ImagingInterpreterOption,
 } from '@/api/imagingInterpretations'
 import InterpretationDeliveryStatus from '@/components/imaging/InterpretationDeliveryStatus'
-import RichInterpretationEditor from '@/components/interpreter/RichInterpretationEditor'
 
 const DicomViewer = lazy(() => import('@/components/imaging/DicomViewer'))
 
@@ -2256,18 +2256,13 @@ const blob = await getClinicInterpretationPdf(interpretationRequest.id)
                                 <div className="mb-2 text-sm font-semibold text-slate-700">
                                   תוכן הפענוח
                                 </div>
-                                {interpretationRequest.report.contentFormat === 'Html' ? (
-                                  <div className={showInterpretationReport ? '' : 'max-h-24 overflow-hidden'}>
-                                    <RichInterpretationEditor
-                                      value={interpretationRequest.report.content}
-                                      readOnly
-                                    />
-                                  </div>
-                                ) : (
-                                  <div className={`${showInterpretationReport ? '' : 'line-clamp-4'} whitespace-pre-wrap rounded-lg border border-slate-200 bg-white p-3 text-sm leading-6 text-slate-800`}>
-                                    {interpretationRequest.report.content}
-                                  </div>
-                                )}
+                                <div
+                                  dir="rtl"
+                                  className={`${showInterpretationReport ? '' : 'line-clamp-4'} whitespace-pre-wrap rounded-lg border border-slate-200 bg-white p-3 text-right text-sm leading-6 text-slate-800`}
+                                >
+                                  {interpretationReportDisplayText(interpretationRequest.report)
+                                    ?? 'לא ניתן להציג את תוכן הפענוח.'}
+                                </div>
                                 <button
                                   type="button"
                                   onClick={() => setShowInterpretationReport((visible) => !visible)}

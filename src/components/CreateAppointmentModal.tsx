@@ -587,7 +587,10 @@ if (!formData.date || !formData.time) {
       }
 
       if (mode === 'edit' && appointment) {
-        await appointmentsService.updateAppointment(appointment.id, payload)
+        await appointmentsService.updateAppointment(appointment.id, {
+          ...payload,
+          isDocumented: true,
+        })
         setAppointmentEditSaved(true)
         if (isImagingAppointment && editImagingOrderId) {
           try {

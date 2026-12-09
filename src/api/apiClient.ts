@@ -16,6 +16,7 @@ type RequestOptions = RequestInit & {
   isFormData?: boolean
   expectNoContent?: boolean
   suppressErrorLoggingForStatuses?: readonly number[]
+  onRequestSent?: () => void
 }
 
 const isAuthRelatedEndpoint = (url: string): boolean => {
@@ -37,7 +38,7 @@ async function request<T>(
   url: string,
   options: RequestOptions = {}
 ): Promise<T> {
-  const { suppressErrorLoggingForStatuses, ...fetchRequestOptions } = options
+  const { suppressErrorLoggingForStatuses, onRequestSent, ...fetchRequestOptions } = options
 
   // Idle timeout check
   if (isSessionExpired()) {
@@ -67,10 +68,8 @@ async function request<T>(
     headers,
     credentials: 'include'
   };
-  // Log full request details
-  if (fetchOptions.body) {
-  }
 
+  onRequestSent?.()
   let response = await fetch(`${BASE_URL}${url}`, fetchOptions)
 
   // Auto-refresh on 401
@@ -199,9 +198,10 @@ async function requestBlob(
   url: string,
   options: RequestOptions = {}
 ): Promise<Blob> {
+  const { onRequestSent, ...blobOptions } = options
 
   let headers: Record<string, string> = {
-    ...(options.headers as Record<string, string>),
+    ...(blobOptions.headers as Record<string, string>),
   }
   const isAuthRelatedEndpoint = (url: string): boolean => {
   return url.startsWith('/api/auth');
@@ -215,11 +215,12 @@ if (authToken && !isAuthRelatedEndpoint(url)) {
 
 
   const fetchOptions: RequestInit = {
-    ...options,
+    ...blobOptions,
     headers,
     credentials: 'include',
   }
 
+  onRequestSent?.()
   const response = await fetch(`${BASE_URL}${url}`, fetchOptions)
 
   if (fetchOptions.signal?.aborted) throw fetchOptions.signal.reason
@@ -258,7 +259,12 @@ export async function getBlob(
   })
 }
 
-export async function post<T>(url: string, body?: any, isFormData?: boolean): Promise<T> {
+export async function post<T>(
+  url: string,
+  body?: any,
+  isFormData?: boolean,
+  onRequestSent?: () => void,
+): Promise<T> {
   const isFormDataRequest = isFormData === true || body instanceof FormData
   let requestBody: any = body;
   if (!isFormDataRequest) {
@@ -267,21 +273,24 @@ export async function post<T>(url: string, body?: any, isFormData?: boolean): Pr
   return request<T>(url, {
     method: 'POST',
     body: requestBody,
+    onRequestSent,
     ...(isFormDataRequest ? { isFormData: true } : {})
   });
 }
 
-export async function put<T>(url: string, body?: any, isFormData?: boolean): Promise<T> {
+export async function put<T>(
+  url: string,
+  body?: any,
+  isFormData?: boolean,
+  onRequestSent?: () => void,
+): Promise<T> {
   const isFormDataRequest = isFormData === true || body instanceof FormData
   const requestBody = isFormDataRequest ? body : JSON.stringify(body ?? {})
-
-  if (!isFormDataRequest) {
-    console.log('[PUT Request] Body (after stringify):', requestBody)
-  }
   
   return request<T>(url, {
     method: 'PUT',
     body: requestBody,
+    onRequestSent,
     ...(isFormDataRequest ? { isFormData: true } : {})
   })
 }

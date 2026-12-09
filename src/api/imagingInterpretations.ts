@@ -1,4 +1,5 @@
 ﻿import * as apiClient from './apiClient'
+import type { InterpretationContentFormat } from './interpreterPortal'
 
 export type InterpretationRequestStatus =
   | 'Pending'
@@ -14,7 +15,7 @@ export interface InterpretationRequest {
   report?: {
     id: string
     content: string
-    contentFormat?: 'PlainText' | 'Html'
+    contentFormat?: InterpretationContentFormat
     createdAt: string
     updatedAt: string | null
   } | null
